@@ -62,11 +62,7 @@ jobs:
       - name: Build forge-app-cli and package reference workbench
         run: |
           cargo build --release -p forge-app-cli
-          cargo run --release -p forge-app-cli -- build \
-            --manifest-path examples/hello-forge/forge.toml \
-            --runtime webview \
-            --format all \
-            --out-dir release-dist/${{ matrix.artifact_prefix }}
+          cargo run --release -p forge-app-cli -- build --manifest-path examples/hello-forge/forge.toml --runtime webview --format all --out-dir "${{ github.workspace }}/release-dist/${{ matrix.artifact_prefix }}"
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
