@@ -47,6 +47,7 @@ const SVELTE_CARGO_TOML: &str = include_str!("../templates/svelte/Cargo.toml.tmp
 const SVELTE_GITIGNORE: &str = include_str!("../templates/svelte/gitignore.tmpl");
 const SVELTE_PACKAGE_JSON: &str = include_str!("../templates/svelte/package.json.tmpl");
 const SVELTE_VITE_CONFIG: &str = include_str!("../templates/svelte/vite.config.ts");
+const SVELTE_SVELTE_CONFIG: &str = include_str!("../templates/svelte/svelte.config.js");
 const SVELTE_TSCONFIG: &str = include_str!("../templates/svelte/tsconfig.json");
 const SVELTE_INDEX_HTML: &str = include_str!("../templates/svelte/index.html");
 const SVELTE_MAIN_RS: &str = include_str!("../templates/svelte/src/main.rs");
@@ -192,6 +193,7 @@ fn write_svelte_project(root: &Path, apply: &dyn Fn(&str) -> String) -> Result<(
     write_text(&root.join(".gitignore"), SVELTE_GITIGNORE)?;
     write_text(&root.join("package.json"), &apply(SVELTE_PACKAGE_JSON))?;
     write_text(&root.join("vite.config.ts"), SVELTE_VITE_CONFIG)?;
+    write_text(&root.join("svelte.config.js"), SVELTE_SVELTE_CONFIG)?;
     write_text(&root.join("tsconfig.json"), SVELTE_TSCONFIG)?;
     write_text(&root.join("index.html"), &apply(SVELTE_INDEX_HTML))?;
     write_text(&src_dir.join("main.rs"), SVELTE_MAIN_RS)?;

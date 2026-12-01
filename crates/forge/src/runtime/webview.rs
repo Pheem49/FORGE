@@ -594,7 +594,7 @@ fn attach_native_menu(window: &Window, cfg: &MenuConfig) -> Result<muda::Menu> {
     #[cfg(target_os = "windows")]
     unsafe {
         use tao::platform::windows::WindowExtWindows;
-        let _ = menu.init_for_hwnd(window.hwnd() as isize);
+        let _ = menu.init_for_hwnd(window.hwnd());
     }
     #[cfg(target_os = "macos")]
     {

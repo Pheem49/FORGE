@@ -504,7 +504,10 @@ fn scaffolds_vue_and_svelte_templates_and_generates_ts_bindings_and_doctor_repor
         &runner,
     )
     .expect("forge bindings should succeed");
-    assert_eq!(dts_path, vue_dir.join("src-ui/forge-commands.d.ts"));
+    assert_eq!(
+        fs::canonicalize(&dts_path).unwrap(),
+        fs::canonicalize(vue_dir.join("src-ui/forge-commands.d.ts")).unwrap()
+    );
     let dts = fs::read_to_string(&dts_path).unwrap();
     assert!(dts.contains(r#"| "greet""#));
     assert!(dts.contains(r#"| "fs.read_text""#));
