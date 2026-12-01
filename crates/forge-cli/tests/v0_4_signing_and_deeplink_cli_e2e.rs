@@ -163,9 +163,14 @@ fn keygen_and_build_signed_emit_verifiable_ed25519_latest_json() {
     })
     .unwrap();
 
+    let bin_file = if cfg!(windows) {
+        "target/release/sample-app.exe"
+    } else {
+        "target/release/sample-app"
+    };
     let runner = RecordingRunner {
         calls: RefCell::new(Vec::new()),
-        fake_release_bin: Some(proj_dir.join("target/release/sample-app")),
+        fake_release_bin: Some(proj_dir.join(bin_file)),
     };
     let cef = DummyCef(temp.path().to_path_buf());
 
@@ -283,7 +288,11 @@ fn signs_macos_cef_inside_out_notarizes_dmg_signs_windows_and_registers_deep_lin
         assert!(codesign_targets[1].ends_with("libGLESv2.dylib"));
         assert!(codesign_targets[2].ends_with("Notes Pro Helper.app"));
         assert!(codesign_targets[3].ends_with("Chromium Embedded Framework.framework"));
-        assert!(codesign_targets[4].ends_with("Contents/MacOS/notes-pro"));
+        assert!(
+            codesign_targets[4]
+                .replace('\\', "/")
+                .ends_with("Contents/MacOS/notes-pro")
+        );
         assert!(codesign_targets[5].ends_with("Notes Pro.app"));
 
         let xcrun_calls: Vec<&CommandSpec> =
