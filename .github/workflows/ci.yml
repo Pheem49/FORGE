@@ -65,18 +65,20 @@ jobs:
         run: cargo build -p forge-app-cli -p hello-forge
       - name: Launch real GTK/WebKit2GTK window and verify IPC round-trip
         env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           WEBKIT_DISABLE_COMPOSITING_MODE: "1"
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
-        run: FORGE_SMOKE_TEST=1 xvfb-run -a ./target/debug/forge dev --manifest-path examples/hello-forge/forge.toml --runtime webview
+        run: FORGE_SMOKE_TEST=1 xvfb-run -a -s "-screen 0 1280x800x24" ./target/debug/forge dev --manifest-path examples/hello-forge/forge.toml --runtime webview
       - name: Package release bundle and smoke-test extracted binary under Xvfb
         env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           WEBKIT_DISABLE_COMPOSITING_MODE: "1"
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
         run: |
           ./target/debug/forge build --manifest-path examples/hello-forge/forge.toml --runtime webview --format tarball --out-dir /tmp/ci-dist
-          FORGE_SMOKE_TEST=1 xvfb-run -a /tmp/ci-dist/hello-forge/hello-forge
+          FORGE_SMOKE_TEST=1 xvfb-run -a -s "-screen 0 1280x800x24" /tmp/ci-dist/hello-forge/hello-forge
 
   templates:
     name: Template Verification (${{ matrix.template }})

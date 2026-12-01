@@ -235,6 +235,9 @@ fn builds_embedded_release_bundles_tarball_and_deb_packages() {
     assert!(artifacts.app_dir.join("libcef.so").is_file());
     assert!(artifacts.app_dir.join("icudtl.dat").is_file());
     assert!(artifacts.app_dir.join("locales/en-US.pak").is_file());
+    #[cfg(target_os = "windows")]
+    assert!(artifacts.zip_path.as_ref().unwrap().is_file());
+    #[cfg(not(target_os = "windows"))]
     assert!(artifacts.tarball_path.as_ref().unwrap().is_file());
 
     // If `dpkg-deb` is installed on this Linux host, inspect the generated `.deb`!
@@ -411,11 +414,15 @@ fn bundler_targets_invoke_exact_tools_and_write_checksums_and_icons() {
     let staging = app_dir.join("target/forge-build");
     let icons = IconSet::generate(&app_dir, None, &staging).unwrap();
     let manifest = forge::manifest::Manifest::load(&app_dir.join("forge.toml")).unwrap();
+    let fake_bin_dir = app_dir.join("dist/fake-app");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    let fake_bin_path = fake_bin_dir.join("fake-app");
+    fs::write(&fake_bin_path, b"fake-binary").unwrap();
     let staged_app = StagedApp {
         project_root: app_dir.clone(),
         staging_dir: staging.clone(),
-        app_dir: app_dir.join("dist/fake-app"),
-        binary_path: app_dir.join("dist/fake-app/fake-app"),
+        app_dir: fake_bin_dir,
+        binary_path: fake_bin_path,
         bin_name: "fake-app".to_string(),
         manifest,
         runtime: RuntimeChoice::Webview,
