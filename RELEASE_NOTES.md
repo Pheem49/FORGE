@@ -4,6 +4,25 @@ All notable features, architectural milestones, and developer tooling updates fo
 
 ---
 
+## v0.5.0 — "Complete Desktop Parity & End-to-End Typed DX" (2026-11-27)
+
+FORGE v0.5 delivers full desktop UI parity across `webview` and `cef` (`Tray`, `Native Menu`, `Global Shortcuts`, and `Native OS File Drop`), adds OS Keychain credential storage (`VaultPlugin`) and strict template-validated sidecar execution (`ShellPlugin`), and upgrades `forge bindings` into a coherence-safe, zero-proc-macro Rust → TypeScript schema generator (`TsSchema` + `App::command_typed`).
+
+### Highlights
+- **100% CEF Desktop UI Parity (`Tray`, `Native Menu`, `Global Shortcuts`)**
+  - Kept `cef::run_message_loop()` intact (avoiding `tao` feature coupling and Linux message-pump deadlocks) while rendering native top-of-window menu bars on Linux & Windows via CEF Views (`MenuButton` + `MenuModel` bar above `BrowserView`) and `NSApp` menus (`muda`) on macOS.
+  - Added `LinuxGtkTrayThread` (`runtime/desktop_ui.rs`) to pump `tray-icon` on an isolated background GTK thread under `CefHost` on Linux, and wired `GlobalHotKeyManager` + `cef::post_task(ThreadId::UI, ...)` for `GlobalShortcutPlugin`.
+- **Native OS File Drag & Drop (`window:file-drop`)**
+  - Added `window:file-hover` (`{ paths }`), `window:file-drop` (`{ paths }`), and `window:file-hover-cancelled` (`null`) across `WebViewHost` (`wry::with_drag_drop_handler`), `CefHost` (two-phase `ForgeDragHandler::on_drag_enter` OS path cache + anti-spoofing `__forge_complete_file_drop` gate), and `HeadlessApp::simulate_file_*`.
+- **OS Keychain (`VaultPlugin`) & Allow-Listed Sidecars (`ShellPlugin`)**
+  - Added `VaultPlugin` (`vault.get`, `vault.set`, `vault.delete`) scoped to `[app].identifier` behind `VaultStore` (`OsKeyringStore` using pure-Rust `crypto-rust` + native OS stores, plus `MemoryVaultStore`).
+  - Added `ShellPlugin` (`shell.execute`, `shell.spawn`) behind `ShellExecutor` (`OsShellExecutor` + `RecordedShellExecutor`), enforcing `[shell.commands]` `${arg}` arity matching, leading `-flag` injection blocking (`allow_flags = false` by default), direct shell-free `Command` execution, and canonical `Sandbox` sidecar confinement.
+- **Zero-Proc-Macro Rust → TypeScript Typegen (`TsSchema` & `App::command_typed`)**
+  - Added `forge::TsSchema`, declarative `forge::impl_forge_schema!` (supporting `field?: T`, `Option<T>`, nested structs, and string-union enums), and coherence-safe `App::command_typed` alongside `App::command`.
+  - Upgraded all built-in (`window.*`, `event.*`) and `forge::plugins::*` commands (plus all 4 starter templates and `hello-forge`) to `command_typed`, and updated `forge bindings` to emit deduplicated `export interface` declarations, populated `ForgeCommandTypes`, and `ForgeEventTypes`.
+
+---
+
 ## v0.4.0 — "Production Desktop Parity & Trusted Distribution" (2026-11-27)
 
 FORGE v0.4 closes the core production desktop gaps relative to Tauri and Electron while keeping FORGE's zero-macro, dual-runtime, and sub-5ms headless-testable design: adding declarative/imperative window close interception, unified custom titlebar drag regions across WebView & CEF Views, zero-overhead raw binary IPC, macOS/Windows code signing + notarization, an Ed25519-verified static OTA auto-updater, and core OS integration plugins (`opener`, `shortcut`, `deep-link`).

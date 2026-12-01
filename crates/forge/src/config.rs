@@ -11,9 +11,9 @@ use tar::Archive;
 use crate::error::{Error, Result};
 pub use crate::manifest::{
     AppMetaConfig, BundleConfig, CloseBehavior, DevConfig, ExportedCommand, MacOsSignConfig,
-    Manifest, MenuConfig, MenuItemConfig, PermissionMode, PermissionsConfig, RuntimeConfig,
-    RuntimeKind, SubmenuConfig, TrayConfig, UpdaterConfig, WindowConfig, WindowPermissionOverride,
-    WindowsSignConfig,
+    Manifest, MenuConfig, MenuItemConfig, NamedTsType, PermissionMode, PermissionsConfig,
+    RuntimeConfig, RuntimeKind, ShellCommandRule, ShellConfig, SubmenuConfig, TrayConfig,
+    UpdaterConfig, WindowConfig, WindowPermissionOverride, WindowsSignConfig,
 };
 
 /// Resolved configuration for a FORGE application.
@@ -30,6 +30,7 @@ pub struct Config {
     pub menu: Option<MenuConfig>,
     pub bundle: BundleConfig,
     pub updater: UpdaterConfig,
+    pub shell: ShellConfig,
     #[serde(skip)]
     pub(crate) in_memory_assets: Option<HashMap<String, Vec<u8>>>,
     #[serde(skip)]
@@ -49,6 +50,7 @@ impl From<Manifest> for Config {
             menu: m.menu,
             bundle: m.bundle,
             updater: m.updater,
+            shell: m.shell,
             in_memory_assets: None,
             explicit_state_dir: None,
         }

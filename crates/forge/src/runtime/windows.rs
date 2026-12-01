@@ -266,6 +266,17 @@ pub(crate) enum HostEvent {
     UrlsOpened {
         urls: Vec<String>,
     },
+    FileHovered {
+        label: String,
+        paths: Vec<std::path::PathBuf>,
+    },
+    FileHoverCancelled {
+        label: String,
+    },
+    FilesDropped {
+        label: String,
+        paths: Vec<std::path::PathBuf>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -284,6 +295,7 @@ pub(crate) struct ObservedWindowState {
     pub force_closing: bool,
     pub early_events: VecDeque<(String, String)>,
     pub js_ready: bool,
+    pub pending_drag_paths: Vec<std::path::PathBuf>,
 }
 
 impl ObservedWindowState {
@@ -310,6 +322,7 @@ impl ObservedWindowState {
             force_closing: false,
             early_events: VecDeque::new(),
             js_ready: false,
+            pending_drag_paths: Vec::new(),
         }
     }
 
@@ -634,11 +647,6 @@ impl WindowRegistry {
                 .inner
                 .lock()
                 .map_err(|_| ForgeError::internal(codes::APP_ERROR, "window registry poisoned"))?;
-            if guard.runtime_kind == RuntimeKind::Cef {
-                return Err(ForgeError::unsupported(
-                    "system tray is not supported on the CEF runtime (use runtime = \"webview\")",
-                ));
-            }
             if !cfg!(feature = "desktop-ui") && !guard.is_headless {
                 return Err(ForgeError::unsupported(
                     "Cargo feature 'forge/desktop-ui' must be enabled to use system tray",
@@ -656,12 +664,9 @@ impl WindowRegistry {
                 .inner
                 .lock()
                 .map_err(|_| ForgeError::internal(codes::APP_ERROR, "window registry poisoned"))?;
-            if guard.runtime_kind == RuntimeKind::Cef {
-                return Err(ForgeError::unsupported(
-                    "native application menu is not supported on the CEF runtime (use runtime = \"webview\")",
-                ));
-            }
-            if !cfg!(feature = "desktop-ui") && !guard.is_headless {
+            let cef_views_menu =
+                guard.runtime_kind == RuntimeKind::Cef && !cfg!(target_os = "macos");
+            if !cfg!(feature = "desktop-ui") && !guard.is_headless && !cef_views_menu {
                 return Err(ForgeError::unsupported(
                     "Cargo feature 'forge/desktop-ui' must be enabled to use native menus",
                 ));
@@ -670,6 +675,55 @@ impl WindowRegistry {
         }
         let _ = self.tx.send(HostCommand::SetMenu(menu));
         Ok(())
+    }
+
+    fn with_window_state<R>(
+        &self,
+        label: &str,
+        f: impl FnOnce(&mut ObservedWindowState) -> R,
+    ) -> Option<R> {
+        let st_arc = self.inner.lock().ok()?.windows.get(label).cloned()?;
+        let mut st = st_arc.lock().ok()?;
+        Some(f(&mut st))
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn set_pending_drag_paths(&self, label: &str, paths: Vec<std::path::PathBuf>) {
+        self.with_window_state(label, |st| {
+            st.pending_drag_paths = paths;
+        });
+    }
+
+    pub(crate) fn complete_pending_file_drop(
+        self: &Arc<Self>,
+        label: &str,
+    ) -> Vec<std::path::PathBuf> {
+        let paths = self
+            .with_window_state(label, |st| std::mem::take(&mut st.pending_drag_paths))
+            .unwrap_or_default();
+        if !paths.is_empty() {
+            let _ = self.handle_host_event(HostEvent::FilesDropped {
+                label: label.to_string(),
+                paths: paths.clone(),
+            });
+        }
+        paths
+    }
+
+    pub(crate) fn cancel_pending_file_drag(self: &Arc<Self>, label: &str) -> bool {
+        let had_pending = self
+            .with_window_state(label, |st| {
+                let was_non_empty = !st.pending_drag_paths.is_empty();
+                st.pending_drag_paths.clear();
+                was_non_empty
+            })
+            .unwrap_or(false);
+        if had_pending {
+            let _ = self.handle_host_event(HostEvent::FileHoverCancelled {
+                label: label.to_string(),
+            });
+        }
+        had_pending
     }
 
     /// Processes a host-originated window, menu, tray, or shortcut event, returning `true` if the application
@@ -747,6 +801,26 @@ impl WindowRegistry {
                         let _ =
                             win.emit("shortcut:triggered", json!({ "accelerator": accelerator }));
                     }
+                }
+                false
+            }
+            HostEvent::FileHovered { label, paths } => {
+                if let Some(win) = self.window_handle(&label) {
+                    let _ = win.emit("window:file-hover", json!({ "paths": paths }));
+                }
+                false
+            }
+            HostEvent::FileHoverCancelled { label } => {
+                self.with_window_state(&label, |st| st.pending_drag_paths.clear());
+                if let Some(win) = self.window_handle(&label) {
+                    let _ = win.emit("window:file-hover-cancelled", serde_json::Value::Null);
+                }
+                false
+            }
+            HostEvent::FilesDropped { label, paths } => {
+                self.with_window_state(&label, |st| st.pending_drag_paths.clear());
+                if let Some(win) = self.window_handle(&label) {
+                    let _ = win.emit("window:file-drop", json!({ "paths": paths }));
                 }
                 false
             }
@@ -872,12 +946,12 @@ impl AppHandle {
         win.emit(event, payload)
     }
 
-    /// Installs or updates the system tray icon and context menu (`FORGE_UNSUPPORTED` on CEF).
+    /// Installs or updates the system tray icon and context menu.
     pub fn set_tray(&self, tray: TrayConfig) -> Result<(), ForgeError> {
         self.registry.set_tray(tray)
     }
 
-    /// Installs or updates the native application menu bar (`FORGE_UNSUPPORTED` on CEF).
+    /// Installs or updates the native application menu bar.
     pub fn set_menu(&self, menu: MenuConfig) -> Result<(), ForgeError> {
         self.registry.set_menu(menu)
     }

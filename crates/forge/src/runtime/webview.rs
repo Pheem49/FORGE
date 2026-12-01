@@ -10,9 +10,11 @@ use tokio::sync::mpsc;
 use wry::{WebView, WebViewBuilder};
 
 #[cfg(feature = "desktop-ui")]
-use crate::config::{MenuConfig, MenuItemConfig, TrayConfig};
+use crate::config::MenuConfig;
 use crate::error::{Error, Result};
 use crate::kernel::ForgeKernel;
+#[cfg(feature = "desktop-ui")]
+use crate::runtime::desktop_ui::{build_muda_menu, build_native_tray, strip_tray_prefix};
 use crate::runtime::{
     CloseDisposition, HostCommand, HostEvent, ProtocolRequest, RuntimeHost, WindowOp, WindowSpec,
     emit_script,
@@ -190,7 +192,7 @@ impl RuntimeHost for WebViewHost {
                 }
                 #[cfg(feature = "desktop-ui")]
                 Event::UserEvent(LoopMessage::MenuActivated(raw_id)) => {
-                    let should_exit = if let Some(tray_id) = raw_id.strip_prefix("__tray__:") {
+                    let should_exit = if let Some(tray_id) = strip_tray_prefix(&raw_id) {
                         kernel.registry.handle_host_event(HostEvent::TrayClicked {
                             id: tray_id.to_string(),
                         })
@@ -431,8 +433,40 @@ fn spawn_window(
 
     let kernel_for_proto = Arc::clone(kernel);
     let label_owned = label.to_string();
+    let kernel_for_dnd = Arc::clone(kernel);
+    let label_for_dnd = label.to_string();
     let builder = WebViewBuilder::new()
         .with_devtools(spec.devtools)
+        .with_drag_drop_handler(move |event| {
+            match event {
+                wry::DragDropEvent::Enter { paths, .. } => {
+                    let _ = kernel_for_dnd
+                        .registry
+                        .handle_host_event(HostEvent::FileHovered {
+                            label: label_for_dnd.clone(),
+                            paths,
+                        });
+                }
+                wry::DragDropEvent::Drop { paths, .. } => {
+                    let _ = kernel_for_dnd
+                        .registry
+                        .handle_host_event(HostEvent::FilesDropped {
+                            label: label_for_dnd.clone(),
+                            paths,
+                        });
+                }
+                wry::DragDropEvent::Leave => {
+                    let _ =
+                        kernel_for_dnd
+                            .registry
+                            .handle_host_event(HostEvent::FileHoverCancelled {
+                                label: label_for_dnd.clone(),
+                            });
+                }
+                _ => {}
+            }
+            true
+        })
         .with_asynchronous_custom_protocol(
             "forge".into(),
             move |_webview_id, request, responder| {
@@ -550,12 +584,7 @@ fn apply_window_op(window: &Window, webview: &WebView, op: WindowOp) {
 
 #[cfg(feature = "desktop-ui")]
 fn attach_native_menu(window: &Window, cfg: &MenuConfig) -> Result<muda::Menu> {
-    let menu = muda::Menu::new();
-    for sub_cfg in &cfg.submenu {
-        let submenu = muda::Submenu::new(&sub_cfg.label, true);
-        append_menu_items(&submenu, &sub_cfg.items, "");
-        let _ = menu.append(&submenu);
-    }
+    let menu = build_muda_menu(cfg);
 
     #[cfg(target_os = "linux")]
     {
@@ -574,90 +603,4 @@ fn attach_native_menu(window: &Window, cfg: &MenuConfig) -> Result<muda::Menu> {
     }
 
     Ok(menu)
-}
-
-#[cfg(feature = "desktop-ui")]
-fn build_native_tray(cfg: &TrayConfig) -> Result<tray_icon::TrayIcon> {
-    let tray_menu = muda::Menu::new();
-    for item in &cfg.menu {
-        if item.separator {
-            let _ = tray_menu.append(&muda::PredefinedMenuItem::separator());
-        } else {
-            let label = item.label.as_deref().unwrap_or("Item");
-            let raw_id = item.id.as_deref().unwrap_or(label);
-            let prefixed_id = format!("__tray__:{raw_id}");
-            let accel = item
-                .accelerator
-                .as_deref()
-                .and_then(|s| s.parse::<muda::accelerator::Accelerator>().ok());
-            let mi = muda::MenuItem::with_id(prefixed_id, label, item.enabled, accel);
-            let _ = tray_menu.append(&mi);
-        }
-    }
-
-    let icon = load_or_default_tray_icon(cfg.icon.as_deref())?;
-    let mut builder = tray_icon::TrayIconBuilder::new()
-        .with_icon(icon)
-        .with_menu(Box::new(tray_menu));
-    if let Some(tip) = &cfg.tooltip {
-        builder = builder.with_tooltip(tip);
-    }
-    builder
-        .build()
-        .map_err(|e| Error::Runtime(format!("failed to initialize system tray: {e}")))
-}
-
-#[cfg(feature = "desktop-ui")]
-fn append_menu_items(submenu: &muda::Submenu, items: &[MenuItemConfig], prefix: &str) {
-    for item in items {
-        if item.separator {
-            let _ = submenu.append(&muda::PredefinedMenuItem::separator());
-        } else {
-            let label = item.label.as_deref().unwrap_or("Item");
-            let raw_id = item.id.as_deref().unwrap_or(label);
-            let full_id = format!("{prefix}{raw_id}");
-            let accel = item
-                .accelerator
-                .as_deref()
-                .and_then(|s| s.parse::<muda::accelerator::Accelerator>().ok());
-            let mi = muda::MenuItem::with_id(full_id, label, item.enabled, accel);
-            let _ = submenu.append(&mi);
-        }
-    }
-}
-
-#[cfg(feature = "desktop-ui")]
-fn load_or_default_tray_icon(icon_path: Option<&std::path::Path>) -> Result<tray_icon::Icon> {
-    if let Some(p) = icon_path
-        && p.is_file()
-        && let Ok(img) = image::open(p)
-    {
-        let rgba = img.into_rgba8();
-        let (w, h) = rgba.dimensions();
-        if let Ok(ic) = tray_icon::Icon::from_rgba(rgba.into_raw(), w, h) {
-            return Ok(ic);
-        }
-    }
-
-    // Fallback 32x32 crisp FORGE amber-on-charcoal badge icon.
-    let (w, h) = (32u32, 32u32);
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let border = !(3..29).contains(&x) || !(3..29).contains(&y);
-            let (r, g, b, a) = if border {
-                (24, 28, 32, 255)
-            } else if (8..24).contains(&x) && (9..14).contains(&y)
-                || (8..13).contains(&x) && (9..24).contains(&y)
-                || (8..20).contains(&x) && (16..20).contains(&y)
-            {
-                (229, 133, 41, 255)
-            } else {
-                (24, 28, 32, 255)
-            };
-            rgba.extend_from_slice(&[r, g, b, a]);
-        }
-    }
-    tray_icon::Icon::from_rgba(rgba, w, h)
-        .map_err(|e| Error::Runtime(format!("failed to construct fallback tray icon: {e}")))
 }

@@ -1,14 +1,16 @@
-# Typed TypeScript Bindings (`forge bindings`)
+# Typed TypeScript Bindings (`forge bindings` & `TsSchema`)
 
-FORGE preserves a zero-macro Rust interface (`async fn` handlers without procedural macros), while providing `forge bindings` to generate compile-time checked TypeScript command names and declaration-mergeable payload/result types.
+FORGE preserves a zero-proc-macro Rust interface (`async fn` handlers without heavy procedural macro build dependencies), while providing end-to-end Rust → TypeScript schema generation via `forge::TsSchema`, `forge::impl_forge_schema!`, and `App::command_typed`.
 
 ---
 
 ## 1. Purpose & User-Facing Behavior
 
 Running `forge bindings` executes your FORGE binary in `FORGE_EXPORT_COMMANDS` mode (zero window creation) and writes a `.d.ts` file containing:
-- `ForgeCommandName` — Exact union type of every registered user, plugin, and built-in command (`"greet" | "fs.read_text" | "window.close" | ...`).
-- `ForgeCommandTypes` — Open TypeScript interface you can augment in your own code to bind strongly typed payloads and return values to any command name.
+- `ForgeCommandName` — Exact union type of every registered user, plugin, and built-in command (`"greet" | "vault.get" | "shell.execute" | "fs.read_text" | "window.close" | ...`).
+- **Auto-generated `export interface` & `export type` blocks** — Emitted automatically for every built-in, plugin, and `App::command_typed` Rust command.
+- `ForgeCommandTypes` — Populated payload & result map for all typed commands (and still open for TypeScript declaration merging on untyped `App::command` handlers).
+- `ForgeEventTypes` — Typed built-in desktop push events (`window:file-hover`, `window:file-drop`, `window:file-hover-cancelled`, `window:close-requested`, `menu:click`, `tray:click`, `shortcut:triggered`, `deep-link:open`, `app:second-instance`, `updater:progress`).
 - `ForgeBridge` & `ForgeWindowBridge` — Complete typings for `window.forge.*`.
 
 ---
@@ -25,27 +27,70 @@ forge bindings --out src-ui/types/forge-commands.d.ts
 
 ---
 
-## 3. Minimal Usage Example
+## 3. Automatic Zero-Macro Rust → TS Typegen (`App::command_typed`)
 
-After running `forge bindings`, augment `ForgeCommandTypes` in any `.d.ts` or `.ts` file inside `src-ui/`:
+Implement `TsSchema` on your request/response structs and string-union enums with `forge::impl_forge_schema!`, then register your handler with `App::command_typed`:
 
-```ts
-declare module "./forge-commands" {
-  interface ForgeCommandTypes {
-    greet: {
-      payload: { name: string };
-      result: { message: string; runtime: string };
-    };
-  }
+```rust
+use forge::{App, ForgeError, impl_forge_schema};
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize)]
+struct GreetReq {
+    name: String,
+    excited: Option<bool>,
 }
 
-// `res` is automatically inferred as `{ message: string; runtime: string }`,
-// and any typo in `"greet"` or `{ name }` fails `tsc --noEmit` immediately!
-const res = await window.forge.invoke("greet", { name: "Ada" });
+impl_forge_schema!(struct GreetReq {
+    name: String,
+    excited?: bool,
+});
+
+#[derive(Serialize)]
+struct GreetReply {
+    message: String,
+}
+
+impl_forge_schema!(struct GreetReply {
+    message: String,
+});
+
+async fn greet(req: GreetReq) -> Result<GreetReply, ForgeError> {
+    let bang = if req.excited.unwrap_or(false) { "!" } else { "." };
+    Ok(GreetReply {
+        message: format!("Hello, {}{bang}", req.name),
+    })
+}
+
+fn main() -> forge::Result<()> {
+    App::new().command_typed("greet", greet).run()
+}
 ```
+
+Running `forge bindings` automatically generates:
+
+```ts
+export interface GreetReq {
+  name: string;
+  excited?: boolean;
+}
+
+export interface GreetReply {
+  message: string;
+}
+
+export interface ForgeCommandTypes {
+  "greet": { payload: GreetReq; result: GreetReply };
+  // ...plus all registered plugins & built-in window.*/event.* commands
+}
+```
+
+In TypeScript, `const res = await window.forge.invoke("greet", { name: "Ada" })` infers `res` as `GreetReply` automatically—any typo in `"greet"`, missing required field, or wrong property type fails `tsc --noEmit` at compile time.
 
 ---
 
-## 4. Optional `ts-rs` / `schemars` Recipe
+## 4. Coexistence with Untyped `App::command`
 
-If you want Rust structs to emit TypeScript interfaces automatically alongside `forge bindings`, annotate your payload/response structs with `#[derive(ts_rs::TS)]` in a cargo test and reference the generated types inside your `ForgeCommandTypes` augmentation—no changes to FORGE's handler signatures are required.
+Because stable Rust forbids overlapping blanket trait implementations without nightly specialization, FORGE provides both:
+- `App::command_typed(name, handler)` — Requires `TsSchema` on payload/result types (`()`, primitives, `String`, `Option<T>`, `Vec<T>`, `HashMap`, `RawBytes` → `Uint8Array`, `serde_json::Value` → `unknown`, and `impl_forge_schema!` types) and exports full TypeScript types.
+- `App::command(name, handler)` — Accepts any `Serialize` / `DeserializeOwned` type without requiring `TsSchema` (exported in `ForgeCommandName`, defaulting to `unknown` unless augmented in TypeScript).

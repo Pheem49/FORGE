@@ -121,7 +121,7 @@ impl Plugin for DeepLinkPlugin {
             ctx.insert_state(DeepLinkState { current });
             Ok(())
         })
-        .command("deep_link.get_current", deep_link_get_current)
+        .command_typed("deep_link.get_current", deep_link_get_current)
     }
 }
 

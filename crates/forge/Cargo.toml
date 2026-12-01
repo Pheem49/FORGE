@@ -21,7 +21,7 @@ default = ["webview", "dev-tools"]
 webview = ["dep:tao", "dep:wry", "dep:dirs"]
 cef = ["dep:cef", "dep:dirs"]
 dev-tools = ["dep:notify", "dep:ureq"]
-desktop-ui = ["dep:tray-icon", "dep:muda", "dep:image"]
+desktop-ui = ["dep:tray-icon", "dep:muda", "dep:image", "dep:gtk"]
 plugin-dialog = ["dep:rfd"]
 plugin-clipboard = ["dep:arboard"]
 plugin-notification = ["dep:notify-rust"]
@@ -29,6 +29,8 @@ plugin-fs = ["dep:dirs"]
 plugin-opener = []
 plugin-deep-link = []
 plugin-shortcut = ["dep:global-hotkey"]
+plugin-vault = ["dep:keyring"]
+plugin-shell = []
 plugin-updater = [
     "dep:base64",
     "dep:dirs",
@@ -45,6 +47,8 @@ plugins = [
     "plugin-opener",
     "plugin-deep-link",
     "plugin-shortcut",
+    "plugin-vault",
+    "plugin-shell",
     "plugin-updater",
 ]
 
@@ -60,6 +64,7 @@ getrandom.workspace = true
 global-hotkey = { workspace = true, optional = true }
 http.workspace = true
 image = { workspace = true, optional = true }
+keyring = { workspace = true, optional = true }
 muda = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
 notify-rust = { workspace = true, optional = true }
@@ -75,6 +80,9 @@ toml.workspace = true
 tray-icon = { workspace = true, optional = true }
 ureq = { workspace = true, optional = true }
 wry = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

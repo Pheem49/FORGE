@@ -276,11 +276,48 @@ impl PermissionsConfig {
     }
 }
 
+/// Named TypeScript declaration exported by a typed FORGE command (`export interface Foo { ... }`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedTsType {
+    pub name: String,
+    pub declaration: String,
+}
+
 /// Command metadata exported when `FORGE_EXPORT_COMMANDS=<path>` is set (used by `forge permissions init` and `forge bindings`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportedCommand {
     pub name: String,
     pub builtin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_ts: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_ts: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<NamedTsType>,
+}
+
+/// Declarative allow-listed external command or sidecar rule (`[[shell.commands]]` in `forge.toml`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShellCommandRule {
+    /// Logical command name invoked from JS (`shell.execute` / `shell.spawn`).
+    pub name: String,
+    /// Executable name or relative sidecar path.
+    pub program: PathBuf,
+    /// Fixed argument template. Use `"${arg}"` for each caller-supplied positional argument.
+    pub args: Vec<String>,
+    /// Confines `program` resolution strictly inside the application's executable directory.
+    pub sidecar: bool,
+    /// Permits `"${arg}"` values starting with `'-'` (`false` by default to prevent flag injection).
+    pub allow_flags: bool,
+}
+
+/// Declarative shell & sidecar execution policy (`[shell]` in `forge.toml`).
+/// Empty by default (all process execution denied unless explicitly declared).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShellConfig {
+    pub commands: Vec<ShellCommandRule>,
 }
 
 /// macOS code-signing and Apple Notarization configuration (`[bundle.macos]` in `forge.toml`).
@@ -395,6 +432,7 @@ pub struct Manifest {
     pub menu: Option<MenuConfig>,
     pub bundle: BundleConfig,
     pub updater: UpdaterConfig,
+    pub shell: ShellConfig,
 }
 
 const RESERVED_SCHEMES: &[&str] = &[

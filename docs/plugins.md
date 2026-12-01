@@ -16,6 +16,8 @@ FORGE ships modular, capability-gated desktop plugins under `forge::plugins`. Re
 | `GlobalShortcutPlugin` | `plugin-shortcut` | `shortcut.*` | System-wide keyboard hotkeys emitting `shortcut:triggered`. |
 | `DeepLinkPlugin` | `plugin-deep-link` | `deep_link.*` | Custom `<scheme>://` URI handling across startup args and `SingleInstanceGuard`. |
 | `UpdaterPlugin` | `plugin-updater` | `updater.*` | Ed25519-verified static OTA updates (see [Signing & Updater](signing-and-updater.md)). |
+| `VaultPlugin` | `plugin-vault` | `vault.*` | Native OS Keychain / Credential Manager secret storage (see [Vault & Shell](vault-and-shell.md)). |
+| `ShellPlugin` | `plugin-shell` | `shell.*` | Strict `[shell.commands]` template-validated subprocess & sidecar execution (see [Vault & Shell](vault-and-shell.md)). |
 
 ---
 
@@ -75,4 +77,4 @@ window.forge.listen("shortcut:triggered", ({ accelerator }) => {
 - **Default-Deny Permissions:** Registering a plugin does **not** expose its commands to JavaScript until explicitly listed in `[permissions].allow` (for example, `allow = ["opener.open_url", "deep_link.*", "shortcut.*"]`).
 - **`OpenerPlugin` Scheme & Argument Hardening:** `javascript:`, `vbscript:`, `data:`, `blob:`, `file:`, whitespace/control characters, and leading `-` flags are strictly rejected before spawning `xdg-open`, `open`, or `rundll32`.
 - **Custom Scheme Validation:** `[app].schemes` enforces lowercase RFC 3986 scheme syntax and rejects reserved schemes (`http`, `https`, `file`, `javascript`, `forge`, `ws`, `wss`, etc.) at manifest load time.
-- **Global Shortcuts Platform Scope:** `global-hotkey` supports Windows, macOS, and Linux X11 on `runtime = "webview"`, and returns a typed `501 FORGE_UNSUPPORTED` error on `runtime = "cef"`.
+- **Global Shortcuts Platform Scope:** `global-hotkey` supports Windows, macOS, and Linux X11 across **both** `runtime = "webview"` and `runtime = "cef"`.

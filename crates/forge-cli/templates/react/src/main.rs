@@ -1,5 +1,5 @@
 use forge::plugins::StandardPlugins;
-use forge::{App, AppConfig, ForgeError, WindowHandle};
+use forge::{App, AppConfig, ForgeError, WindowHandle, impl_forge_schema};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -7,11 +7,20 @@ struct GreetRequest {
     name: String,
 }
 
+impl_forge_schema!(struct GreetRequest {
+    name: String,
+});
+
 #[derive(Serialize)]
 struct GreetReply {
     message: String,
     runtime: String,
 }
+
+impl_forge_schema!(struct GreetReply {
+    message: String,
+    runtime: String,
+});
 
 async fn greet(
     cfg: AppConfig,
@@ -37,6 +46,6 @@ async fn greet(
 fn main() -> forge::Result<()> {
     App::new()
         .plugin(StandardPlugins)
-        .command("greet", greet)
+        .command_typed("greet", greet)
         .run()
 }

@@ -1,4 +1,4 @@
-use forge::{App, AppConfig, ForgeError};
+use forge::{App, AppConfig, ForgeError, impl_forge_schema};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -6,11 +6,20 @@ struct GreetRequest {
     name: String,
 }
 
+impl_forge_schema!(struct GreetRequest {
+    name: String,
+});
+
 #[derive(Serialize)]
 struct GreetReply {
     message: String,
     runtime: String,
 }
+
+impl_forge_schema!(struct GreetReply {
+    message: String,
+    runtime: String,
+});
 
 async fn greet(cfg: AppConfig, req: GreetRequest) -> Result<GreetReply, ForgeError> {
     let name = req.name.trim();
@@ -28,5 +37,5 @@ async fn greet(cfg: AppConfig, req: GreetRequest) -> Result<GreetReply, ForgeErr
 }
 
 fn main() -> forge::Result<()> {
-    App::new().command("greet", greet).run()
+    App::new().command_typed("greet", greet).run()
 }

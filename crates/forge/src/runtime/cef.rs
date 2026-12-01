@@ -1,26 +1,31 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::os::raw::c_int;
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
 use cef::{
-    App, Browser, BrowserSettings, BrowserView, Callback, CefString, CefStringMultimap, Client,
-    CommandLine, DragHandler, DraggableRegion, Frame, ImplApp, ImplBrowser, ImplCallback,
-    ImplClient, ImplCommandLine, ImplDragHandler, ImplFrame, ImplLifeSpanHandler, ImplPanel,
-    ImplPanelDelegate, ImplPostData, ImplPostDataElement, ImplRequest, ImplResourceHandler,
-    ImplResponse, ImplSchemeHandlerFactory, ImplSchemeRegistrar, ImplTask, ImplView,
-    ImplViewDelegate, ImplWindow, ImplWindowDelegate, LifeSpanHandler, LogSeverity, Point,
-    PostDataElement, Rect, Request, ResourceHandler, ResourceReadCallback, Response,
-    SchemeHandlerFactory, SchemeOptions, SchemeRegistrar, Settings, Size, Task, ThreadId, View,
-    Window, WindowDelegate, WrapApp, WrapClient, WrapDragHandler, WrapLifeSpanHandler,
-    WrapResourceHandler, WrapSchemeHandlerFactory, WrapTask, WrapWindowDelegate, args::Args,
-    rc::Rc,
+    App, AxisAlignment, BoxLayoutSettings, Browser, BrowserSettings, BrowserView, Callback,
+    CefString, CefStringList, CefStringMultimap, Client, CommandLine, DragData, DragHandler,
+    DragOperationsMask, DraggableRegion, EventFlags, Frame, ImplApp, ImplBoxLayout, ImplBrowser,
+    ImplButtonDelegate, ImplCallback, ImplClient, ImplCommandLine, ImplDragData, ImplDragHandler,
+    ImplFrame, ImplLifeSpanHandler, ImplMenuButton, ImplMenuButtonDelegate, ImplMenuModel,
+    ImplMenuModelDelegate, ImplPanel, ImplPanelDelegate, ImplPostData, ImplPostDataElement,
+    ImplRequest, ImplResourceHandler, ImplResponse, ImplSchemeHandlerFactory, ImplSchemeRegistrar,
+    ImplTask, ImplView, ImplViewDelegate, ImplWindow, ImplWindowDelegate, Insets, LifeSpanHandler,
+    LogSeverity, MenuAnchorPosition, MenuButton, MenuButtonDelegate, MenuButtonPressedLock,
+    MenuModel, MenuModelDelegate, Panel, Point, PostDataElement, Rect, Request, ResourceHandler,
+    ResourceReadCallback, Response, SchemeHandlerFactory, SchemeOptions, SchemeRegistrar, Settings,
+    Size, Task, ThreadId, View, Window, WindowDelegate, WrapApp, WrapClient, WrapDragHandler,
+    WrapLifeSpanHandler, WrapMenuButtonDelegate, WrapMenuModelDelegate, WrapResourceHandler,
+    WrapSchemeHandlerFactory, WrapTask, WrapWindowDelegate, args::Args, rc::Rc,
 };
 use http::header::{CONTENT_TYPE, HeaderName, HeaderValue};
 use http::{HeaderMap, Method, Uri};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+use crate::config::{MenuConfig, TrayConfig};
 use crate::error::{Error, Result};
 use crate::kernel::ForgeKernel;
 use crate::runtime::{
@@ -32,6 +37,8 @@ struct CefWindowEntry {
     window: Window,
     #[allow(dead_code)]
     browser_view: BrowserView,
+    #[allow(dead_code)]
+    menubar_panel: Option<Panel>,
     browser: Option<Browser>,
 }
 
@@ -39,6 +46,65 @@ struct CefWindowEntry {
 struct CefHostState {
     windows: HashMap<String, CefWindowEntry>,
     browser_id_to_label: HashMap<c_int, String>,
+}
+
+#[derive(Default)]
+struct CefUiThreadState {
+    #[cfg(all(feature = "desktop-ui", target_os = "linux"))]
+    linux_tray: super::desktop_ui::LinuxGtkTrayThread,
+    #[cfg(all(feature = "desktop-ui", not(target_os = "linux")))]
+    native_tray: Option<tray_icon::TrayIcon>,
+    #[cfg(all(feature = "desktop-ui", target_os = "macos"))]
+    active_menus: Vec<muda::Menu>,
+    #[cfg(feature = "plugin-shortcut")]
+    hotkey_mgr: Option<global_hotkey::GlobalHotKeyManager>,
+    #[cfg(feature = "plugin-shortcut")]
+    active_hotkeys: HashMap<u32, (global_hotkey::hotkey::HotKey, String)>,
+}
+
+impl CefUiThreadState {
+    fn shutdown(&mut self) {
+        #[cfg(feature = "plugin-shortcut")]
+        {
+            if let Some(mgr) = &self.hotkey_mgr {
+                for (_, (hk, _)) in self.active_hotkeys.drain() {
+                    let _ = mgr.unregister(hk);
+                }
+            }
+            self.hotkey_mgr = None;
+        }
+        #[cfg(all(feature = "desktop-ui", target_os = "linux"))]
+        self.linux_tray.shutdown();
+        #[cfg(all(feature = "desktop-ui", not(target_os = "linux")))]
+        {
+            self.native_tray = None;
+        }
+        #[cfg(all(feature = "desktop-ui", target_os = "macos"))]
+        self.active_menus.clear();
+    }
+}
+
+thread_local! {
+    static CEF_UI_STATE: RefCell<CefUiThreadState> = RefCell::new(CefUiThreadState::default());
+}
+
+fn apply_cef_tray(tray_cfg: TrayConfig) {
+    #[cfg(feature = "desktop-ui")]
+    CEF_UI_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        #[cfg(target_os = "linux")]
+        {
+            st.linux_tray.set_tray(tray_cfg);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            if let Ok(built) = super::desktop_ui::build_native_tray(&tray_cfg) {
+                st.native_tray = Some(built);
+            }
+        }
+    });
+    #[cfg(not(feature = "desktop-ui"))]
+    let _ = tray_cfg;
 }
 
 pub(crate) struct CefHost;
@@ -106,6 +172,55 @@ impl RuntimeHost for CefHost {
             ));
         }
 
+        #[cfg(feature = "desktop-ui")]
+        {
+            let kernel_for_menu = Arc::clone(&kernel);
+            muda::MenuEvent::set_event_handler(Some(Arc::new(move |event: muda::MenuEvent| {
+                let mut ui_task =
+                    MenuActivatedUiTask::new(Arc::clone(&kernel_for_menu), event.id().0.clone());
+                cef::post_task(ThreadId::UI, Some(&mut ui_task));
+            })));
+
+            if let Some(tray_cfg) = kernel.registry.tray() {
+                apply_cef_tray(tray_cfg);
+            }
+
+            #[cfg(target_os = "macos")]
+            if let Some(menu_cfg) = kernel.registry.menu() {
+                let menu = super::desktop_ui::build_muda_menu(&menu_cfg);
+                menu.init_for_nsapp();
+                CEF_UI_STATE.with(|cell| cell.borrow_mut().active_menus.push(menu));
+            }
+        }
+
+        #[cfg(feature = "plugin-shortcut")]
+        let shortcut_stop = {
+            CEF_UI_STATE.with(|cell| {
+                if let Ok(mgr) = global_hotkey::GlobalHotKeyManager::new() {
+                    cell.borrow_mut().hotkey_mgr = Some(mgr);
+                }
+            });
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let stop_flag = Arc::clone(&stop);
+            let kernel_for_hk = Arc::clone(&kernel);
+            std::thread::Builder::new()
+                .name("forge-cef-hotkey".into())
+                .spawn(move || {
+                    let rx = global_hotkey::GlobalHotKeyEvent::receiver();
+                    while !stop_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        if let Ok(ev) = rx.recv_timeout(std::time::Duration::from_millis(50))
+                            && ev.state == global_hotkey::HotKeyState::Pressed
+                        {
+                            let mut ui_task =
+                                HotKeyPressedUiTask::new(Arc::clone(&kernel_for_hk), ev.id);
+                            cef::post_task(ThreadId::UI, Some(&mut ui_task));
+                        }
+                    }
+                })
+                .ok();
+            stop
+        };
+
         let state_for_cmds = Arc::clone(&host_state);
         let kernel_for_cmds = Arc::clone(&kernel);
         let forwarder = kernel.tokio_handle.spawn(async move {
@@ -125,6 +240,14 @@ impl RuntimeHost for CefHost {
 
         cef::run_message_loop();
 
+        #[cfg(feature = "plugin-shortcut")]
+        shortcut_stop.store(true, std::sync::atomic::Ordering::SeqCst);
+
+        CEF_UI_STATE.with(|cell| cell.borrow_mut().shutdown());
+
+        #[cfg(feature = "desktop-ui")]
+        muda::MenuEvent::set_event_handler(None);
+
         if let Ok(mut guard) = host_state.lock() {
             guard.windows.clear();
             guard.browser_id_to_label.clear();
@@ -142,7 +265,11 @@ fn create_views_window(
     spec: &WindowSpec,
 ) -> Result<()> {
     let life_span = ForgeLifeSpanHandler::new(label.to_string(), Arc::clone(host_state));
-    let drag_handler = ForgeDragHandler::new(label.to_string(), Arc::clone(host_state));
+    let drag_handler = ForgeDragHandler::new(
+        label.to_string(),
+        Arc::clone(kernel),
+        Arc::clone(host_state),
+    );
     let mut client = ForgeClient::new(life_span, drag_handler);
     let browser_settings = BrowserSettings::default();
     let clean_path = spec.url.trim_start_matches('/');
@@ -167,10 +294,17 @@ fn create_views_window(
         ))
     })?;
 
+    let menubar_panel = if !cfg!(target_os = "macos") && label == "main" {
+        cef::panel_create(None)
+    } else {
+        None
+    };
+
     let mut win_delegate = ForgeWindowDelegate::new(
         label.to_string(),
         spec.clone(),
         browser_view.clone(),
+        menubar_panel.clone(),
         Arc::clone(kernel),
         Arc::clone(host_state),
     );
@@ -186,12 +320,64 @@ fn create_views_window(
             CefWindowEntry {
                 window,
                 browser_view,
+                menubar_panel,
                 browser: None,
             },
         );
     }
 
     Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn populate_cef_menubar(menubar: &Panel, cfg: &MenuConfig, kernel: &Arc<ForgeKernel>) {
+    menubar.remove_all_child_views();
+    if cfg.submenu.is_empty() {
+        menubar.set_visible(0);
+        return;
+    }
+
+    let cmd_to_id: Arc<Mutex<HashMap<c_int, String>>> = Arc::new(Mutex::new(HashMap::new()));
+    let mut next_cid: c_int = 1;
+
+    for sub_cfg in &cfg.submenu {
+        let mut model_delegate =
+            ForgeMenuModelDelegate::new(Arc::clone(kernel), Arc::clone(&cmd_to_id));
+        let Some(model) = cef::menu_model_create(Some(&mut model_delegate)) else {
+            continue;
+        };
+
+        for item in &sub_cfg.items {
+            if item.separator {
+                let _ = model.add_separator();
+            } else {
+                let cid = next_cid;
+                next_cid = next_cid.saturating_add(1);
+                let label = item.label.as_deref().unwrap_or("Item");
+                let raw_id = item.id.as_deref().unwrap_or(label).to_string();
+                let display = match &item.accelerator {
+                    Some(accel) if !accel.trim().is_empty() => format!("{label}  ({accel})"),
+                    _ => label.to_string(),
+                };
+                if let Ok(mut map) = cmd_to_id.lock() {
+                    map.insert(cid, raw_id);
+                }
+                let _ = model.add_item(cid, Some(&CefString::from(display.as_str())));
+                if !item.enabled {
+                    let _ = model.set_enabled(cid, 0);
+                }
+            }
+        }
+
+        let mut btn_delegate = ForgeMenuButtonDelegate::new(model);
+        let btn_text = CefString::from(format!(" {} ", sub_cfg.label).as_str());
+        if let Some(btn) = cef::menu_button_create(Some(&mut btn_delegate), Some(&btn_text)) {
+            let mut btn_view = View::from(&btn);
+            menubar.add_child_view(Some(&mut btn_view));
+        }
+    }
+
+    menubar.set_visible(1);
 }
 
 fn init_cef_api_version() -> Result<()> {
@@ -255,11 +441,78 @@ cef::wrap_app! {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+cef::wrap_menu_model_delegate! {
+    struct ForgeMenuModelDelegate {
+        kernel: Arc<ForgeKernel>,
+        cmd_to_id: Arc<Mutex<HashMap<c_int, String>>>,
+    }
+
+    impl MenuModelDelegate {
+        fn execute_command(
+            &self,
+            _menu_model: Option<&mut MenuModel>,
+            command_id: c_int,
+            _event_flags: EventFlags,
+        ) {
+            let item_id = self
+                .cmd_to_id
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&command_id).cloned());
+            if let Some(id) = item_id {
+                let should_exit = self
+                    .kernel
+                    .registry
+                    .handle_host_event(HostEvent::MenuClicked { id });
+                if should_exit {
+                    cef::quit_message_loop();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+cef::wrap_menu_button_delegate! {
+    struct ForgeMenuButtonDelegate {
+        menu_model: MenuModel,
+    }
+
+    impl ViewDelegate {}
+    impl ButtonDelegate {}
+
+    impl MenuButtonDelegate {
+        fn on_menu_button_pressed(
+            &self,
+            menu_button: Option<&mut MenuButton>,
+            screen_point: Option<&Point>,
+            _button_pressed_lock: Option<&mut MenuButtonPressedLock>,
+        ) {
+            if let Some(btn) = menu_button {
+                let bounds = btn.bounds_in_screen();
+                let anchor_pt = Point {
+                    x: bounds.x,
+                    y: bounds.y + bounds.height,
+                };
+                let _ = screen_point;
+                let mut model = self.menu_model.clone();
+                btn.show_menu(
+                    Some(&mut model),
+                    Some(&anchor_pt),
+                    MenuAnchorPosition::TOPLEFT,
+                );
+            }
+        }
+    }
+}
+
 cef::wrap_window_delegate! {
     struct ForgeWindowDelegate {
         label: String,
         spec: WindowSpec,
         browser_view: BrowserView,
+        menubar_panel: Option<Panel>,
         kernel: Arc<ForgeKernel>,
         host_state: Arc<Mutex<CefHostState>>,
     }
@@ -287,8 +540,55 @@ cef::wrap_window_delegate! {
             let Some(win) = window else {
                 return;
             };
-            let mut child = View::from(&self.browser_view);
-            win.add_child_view(Some(&mut child));
+
+            #[cfg(not(target_os = "macos"))]
+            if let Some(ref menubar) = self.menubar_panel {
+                let v_settings = BoxLayoutSettings {
+                    horizontal: 0,
+                    cross_axis_alignment: AxisAlignment::STRETCH,
+                    ..Default::default()
+                };
+                let box_layout = win.set_to_box_layout(Some(&v_settings));
+
+                let h_settings = BoxLayoutSettings {
+                    horizontal: 1,
+                    inside_border_insets: Insets {
+                        top: 2,
+                        left: 6,
+                        bottom: 2,
+                        right: 6,
+                    },
+                    between_child_spacing: 4,
+                    cross_axis_alignment: AxisAlignment::CENTER,
+                    ..Default::default()
+                };
+                let _ = menubar.set_to_box_layout(Some(&h_settings));
+                if let Some(menu_cfg) = self.kernel.registry.menu() {
+                    populate_cef_menubar(menubar, &menu_cfg, &self.kernel);
+                } else {
+                    menubar.set_visible(0);
+                }
+
+                let mut menu_view = View::from(menubar);
+                win.add_child_view(Some(&mut menu_view));
+
+                let mut child = View::from(&self.browser_view);
+                win.add_child_view(Some(&mut child));
+                if let Some(bl) = box_layout {
+                    bl.set_flex_for_view(Some(&mut child), 1);
+                }
+            } else {
+                let mut child = View::from(&self.browser_view);
+                win.add_child_view(Some(&mut child));
+            }
+
+            #[cfg(target_os = "macos")]
+            {
+                let _ = &self.menubar_panel;
+                let mut child = View::from(&self.browser_view);
+                win.add_child_view(Some(&mut child));
+            }
+
             win.set_title(Some(&CefString::from(self.spec.title.as_str())));
 
             let size = Size {
@@ -380,10 +680,38 @@ cef::wrap_window_delegate! {
 cef::wrap_drag_handler! {
     struct ForgeDragHandler {
         label: String,
+        kernel: Arc<ForgeKernel>,
         host_state: Arc<Mutex<CefHostState>>,
     }
 
     impl DragHandler {
+        fn on_drag_enter(
+            &self,
+            _browser: Option<&mut Browser>,
+            drag_data: Option<&mut DragData>,
+            _mask: DragOperationsMask,
+        ) -> c_int {
+            if let Some(drag) = drag_data
+                && drag.is_file() != 0
+            {
+                let mut list = CefStringList::new();
+                if drag.file_paths(Some(&mut list)) != 0 {
+                    let paths: Vec<std::path::PathBuf> =
+                        list.into_iter().map(std::path::PathBuf::from).collect();
+                    if !paths.is_empty() {
+                        self.kernel
+                            .registry
+                            .set_pending_drag_paths(&self.label, paths.clone());
+                        let _ = self.kernel.registry.handle_host_event(HostEvent::FileHovered {
+                            label: self.label.clone(),
+                            paths,
+                        });
+                    }
+                }
+            }
+            0
+        }
+
         fn on_draggable_regions_changed(
             &self,
             _browser: Option<&mut Browser>,
@@ -442,6 +770,57 @@ cef::wrap_client! {
 
         fn drag_handler(&self) -> Option<DragHandler> {
             Some(self.drag_handler.clone())
+        }
+    }
+}
+
+#[cfg(feature = "desktop-ui")]
+cef::wrap_task! {
+    struct MenuActivatedUiTask {
+        kernel: Arc<ForgeKernel>,
+        raw_id: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let should_exit =
+                if let Some(tray_id) = super::desktop_ui::strip_tray_prefix(&self.raw_id) {
+                self.kernel.registry.handle_host_event(HostEvent::TrayClicked {
+                    id: tray_id.to_string(),
+                })
+            } else {
+                self.kernel.registry.handle_host_event(HostEvent::MenuClicked {
+                    id: self.raw_id.clone(),
+                })
+            };
+            if should_exit {
+                cef::quit_message_loop();
+            }
+        }
+    }
+}
+
+#[cfg(feature = "plugin-shortcut")]
+cef::wrap_task! {
+    struct HotKeyPressedUiTask {
+        kernel: Arc<ForgeKernel>,
+        hotkey_id: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let accel = CEF_UI_STATE.with(|cell| {
+                cell.borrow()
+                    .active_hotkeys
+                    .get(&self.hotkey_id)
+                    .map(|(_, a)| a.clone())
+            });
+            if let Some(accelerator) = accel {
+                let _ = self
+                    .kernel
+                    .registry
+                    .handle_host_event(HostEvent::ShortcutTriggered { accelerator });
+            }
         }
     }
 }
@@ -537,11 +916,72 @@ cef::wrap_task! {
                         }
                     }
                 }
-                HostCommand::SetTray(_)
-                | HostCommand::SetMenu(_)
-                | HostCommand::RegisterShortcut(_)
-                | HostCommand::UnregisterShortcut(_)
-                | HostCommand::UnregisterAllShortcuts => {}
+                HostCommand::SetTray(tray_cfg) => {
+                    apply_cef_tray(tray_cfg.clone());
+                }
+                HostCommand::SetMenu(menu_cfg) => {
+                    #[cfg(all(feature = "desktop-ui", target_os = "macos"))]
+                    {
+                        let menu = super::desktop_ui::build_muda_menu(menu_cfg);
+                        menu.init_for_nsapp();
+                        CEF_UI_STATE.with(|cell| cell.borrow_mut().active_menus.push(menu));
+                    }
+                    #[cfg(all(not(feature = "desktop-ui"), target_os = "macos"))]
+                    let _ = menu_cfg;
+
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let pair = self.host_state.lock().ok().and_then(|g| {
+                            g.windows
+                                .get("main")
+                                .and_then(|e| e.menubar_panel.clone().map(|p| (e.window.clone(), p)))
+                        });
+                        if let Some((main_win, menubar)) = pair {
+                            populate_cef_menubar(&menubar, menu_cfg, &self.kernel);
+                            main_win.layout();
+                        }
+                    }
+                }
+                HostCommand::RegisterShortcut(accelerator) => {
+                    #[cfg(feature = "plugin-shortcut")]
+                    CEF_UI_STATE.with(|cell| {
+                        let mut st = cell.borrow_mut();
+                        if let Some(mgr) = &st.hotkey_mgr
+                            && let Ok(hk) = accelerator.parse::<global_hotkey::hotkey::HotKey>()
+                            && mgr.register(hk).is_ok()
+                        {
+                            st.active_hotkeys.insert(hk.id(), (hk, accelerator.clone()));
+                        }
+                    });
+                    #[cfg(not(feature = "plugin-shortcut"))]
+                    let _ = accelerator;
+                }
+                HostCommand::UnregisterShortcut(accelerator) => {
+                    #[cfg(feature = "plugin-shortcut")]
+                    CEF_UI_STATE.with(|cell| {
+                        let mut st = cell.borrow_mut();
+                        if let Ok(parsed) = accelerator.parse::<global_hotkey::hotkey::HotKey>()
+                            && let Some((hk, _)) = st.active_hotkeys.remove(&parsed.id())
+                            && let Some(mgr) = &st.hotkey_mgr
+                        {
+                            let _ = mgr.unregister(hk);
+                        }
+                    });
+                    #[cfg(not(feature = "plugin-shortcut"))]
+                    let _ = accelerator;
+                }
+                HostCommand::UnregisterAllShortcuts => {
+                    #[cfg(feature = "plugin-shortcut")]
+                    CEF_UI_STATE.with(|cell| {
+                        let mut st = cell.borrow_mut();
+                        let drained: Vec<_> = st.active_hotkeys.drain().collect();
+                        if let Some(mgr) = &st.hotkey_mgr {
+                            for (_, (hk, _)) in drained {
+                                let _ = mgr.unregister(hk);
+                            }
+                        }
+                    });
+                }
                 HostCommand::Quit => {
                     let windows: Vec<Window> = self
                         .host_state

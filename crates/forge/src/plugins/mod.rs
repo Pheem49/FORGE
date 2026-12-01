@@ -12,10 +12,14 @@ pub mod fs;
 pub mod notification;
 #[cfg(feature = "plugin-opener")]
 pub mod opener;
+#[cfg(feature = "plugin-shell")]
+pub mod shell;
 #[cfg(feature = "plugin-shortcut")]
 pub mod shortcut;
 #[cfg(feature = "plugin-updater")]
 pub mod updater;
+#[cfg(feature = "plugin-vault")]
+pub mod vault;
 
 #[cfg(feature = "plugin-clipboard")]
 pub use clipboard::ClipboardPlugin;
@@ -29,6 +33,11 @@ pub use fs::AppFsPlugin;
 pub use notification::NotificationPlugin;
 #[cfg(feature = "plugin-opener")]
 pub use opener::{OpenerPlugin, OsUrlOpener, RecordedUrlOpener, UrlOpener};
+#[cfg(feature = "plugin-shell")]
+pub use shell::{
+    OsShellExecutor, RecordedShellExecutor, ResolvedShellCall, ShellExecutor, ShellOutput,
+    ShellPlugin, ShellSpawnResult,
+};
 #[cfg(feature = "plugin-shortcut")]
 pub use shortcut::{GlobalShortcutPlugin, HostShortcutBackend, ShortcutBackend};
 #[cfg(feature = "plugin-updater")]
@@ -36,10 +45,13 @@ pub use updater::{
     ApplyOutcome, AvailableUpdate, MemoryUpdateTransport, OsUpdateApplier, UpdateApplier,
     UpdateTransport, UpdaterPlugin, UreqUpdateTransport,
 };
+#[cfg(feature = "plugin-vault")]
+pub use vault::{MemoryVaultStore, OsKeyringStore, VaultPlugin, VaultStore};
 
 /// Convenience bundle registering all enabled built-in FORGE desktop plugins
 /// (`DialogPlugin`, `ClipboardPlugin`, `NotificationPlugin`, `AppFsPlugin`,
-/// `OpenerPlugin`, `DeepLinkPlugin`, `GlobalShortcutPlugin`, and `UpdaterPlugin`).
+/// `OpenerPlugin`, `DeepLinkPlugin`, `GlobalShortcutPlugin`, `UpdaterPlugin`,
+/// `VaultPlugin`, and `ShellPlugin`).
 #[derive(Default, Clone, Copy)]
 pub struct StandardPlugins;
 
@@ -78,6 +90,14 @@ impl crate::Plugin for StandardPlugins {
         #[cfg(feature = "plugin-updater")]
         {
             app = app.plugin(UpdaterPlugin::new());
+        }
+        #[cfg(feature = "plugin-vault")]
+        {
+            app = app.plugin(VaultPlugin::new());
+        }
+        #[cfg(feature = "plugin-shell")]
+        {
+            app = app.plugin(ShellPlugin::new());
         }
         app
     }

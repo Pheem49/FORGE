@@ -70,6 +70,18 @@
     recordLog("[event] window:close-requested:", "intercepted close (confirm or cancel)", false);
   });
 
+  window.forge.listen("window:file-hover", (payload) => {
+    recordLog("[event] window:file-hover:", JSON.stringify(payload.paths), false);
+  });
+
+  window.forge.listen("window:file-drop", (payload) => {
+    recordLog("[event] window:file-drop:", JSON.stringify(payload.paths), false);
+  });
+
+  window.forge.listen("window:file-hover-cancelled", () => {
+    recordLog("[event] window:file-hover-cancelled:", "cancelled", false);
+  });
+
   async function loadHostStatus() {
     specUa.textContent = navigator.userAgent;
     try {

@@ -439,6 +439,60 @@ impl HeadlessApp {
         self.drain_commands();
     }
 
+    /// Simulates dragging OS files over `"main"` (`window:file-hover`).
+    pub fn simulate_file_hover(&self, paths: Vec<std::path::PathBuf>) {
+        self.simulate_file_hover_for("main", paths);
+    }
+
+    /// Simulates dragging OS files over `window_label` (`window:file-hover`), also caching
+    /// `pending_drag_paths` so CEF two-phase drop completion can be tested deterministically.
+    pub fn simulate_file_hover_for(&self, window_label: &str, paths: Vec<std::path::PathBuf>) {
+        self.kernel
+            .registry
+            .set_pending_drag_paths(window_label, paths.clone());
+        let _ = self
+            .kernel
+            .registry
+            .handle_host_event(HostEvent::FileHovered {
+                label: window_label.to_string(),
+                paths,
+            });
+        self.drain_commands();
+    }
+
+    /// Simulates cancelling an active OS file drag over `"main"` (`window:file-hover-cancelled`).
+    pub fn simulate_file_hover_cancelled(&self) {
+        self.simulate_file_hover_cancelled_for("main");
+    }
+
+    /// Simulates cancelling an active OS file drag over `window_label` (`window:file-hover-cancelled`).
+    pub fn simulate_file_hover_cancelled_for(&self, window_label: &str) {
+        let _ = self
+            .kernel
+            .registry
+            .handle_host_event(HostEvent::FileHoverCancelled {
+                label: window_label.to_string(),
+            });
+        self.drain_commands();
+    }
+
+    /// Simulates dropping OS files onto `"main"` (`window:file-drop`).
+    pub fn simulate_file_drop(&self, paths: Vec<std::path::PathBuf>) {
+        self.simulate_file_drop_for("main", paths);
+    }
+
+    /// Simulates dropping OS files onto `window_label` (`window:file-drop`).
+    pub fn simulate_file_drop_for(&self, window_label: &str, paths: Vec<std::path::PathBuf>) {
+        let _ = self
+            .kernel
+            .registry
+            .handle_host_event(HostEvent::FilesDropped {
+                label: window_label.to_string(),
+                paths,
+            });
+        self.drain_commands();
+    }
+
     /// Simulates a secondary process launch forwarding CLI `args` and `cwd` over `SingleInstanceGuard`.
     pub fn simulate_second_instance(&self, args: Vec<String>, cwd: std::path::PathBuf) {
         let payload = SecondInstancePayload { args, cwd };

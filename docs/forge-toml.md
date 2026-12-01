@@ -9,7 +9,7 @@ Both the `forge-app` runtime crate (`forge::Manifest`) and `forge-cli` share a s
 ```toml
 [app]
 name = "forge-notes"
-version = "0.4.0"
+version = "0.5.0"
 description = "Fast cross-runtime desktop notes"
 identifier = "dev.forge.notes"
 assets = "dist-ui"
@@ -93,6 +93,13 @@ timestamp_url = "http://timestamp.digicert.com"
 [updater]
 endpoints = ["https://github.com/Pheem49/FORGE/releases/latest/download/latest.json"]
 pubkey = "BASE64_ED25519_PUBLIC_KEY"
+
+[[shell.commands]]
+name = "git-status"
+program = "git"
+args = ["status", "--short", "${arg}"]
+sidecar = false
+allow_flags = false
 ```
 
 ---

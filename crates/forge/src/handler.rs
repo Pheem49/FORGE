@@ -13,7 +13,9 @@ use serde_json::Value;
 use crate::config::{AppConfig, Config};
 use crate::error::{ForgeError, codes};
 use crate::kernel::assets::percent_decode;
+use crate::manifest::NamedTsType;
 use crate::runtime::{AppHandle, WindowHandle};
+use crate::schema::{TsSchema, collect_schema, defs_to_vec};
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -238,6 +240,15 @@ pub struct WithPayloadBinaryReply;
 #[doc(hidden)]
 pub struct BinaryInOut;
 
+/// Exported TypeScript payload/result types for a [`TypedCommandHandler`].
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct CommandSchemaInfo {
+    pub payload_ts: String,
+    pub result_ts: String,
+    pub types: Vec<NamedTsType>,
+}
+
 /// Zero-macro async command handler trait supporting context extractors and JSON or [`RawBytes`] payloads/replies.
 pub trait CommandHandler<Marker>: Send + Sync + 'static {
     #[doc(hidden)]
@@ -251,8 +262,18 @@ pub trait CommandHandler<Marker>: Send + Sync + 'static {
     ) -> BoxFuture<'static, Result<IpcBody, ForgeError>>;
 }
 
+/// Extension of [`CommandHandler`] for commands registered with [`crate::App::command_typed`],
+/// exporting full TypeScript request/response schemas to `forge bindings`.
+pub trait TypedCommandHandler<Marker>: CommandHandler<Marker> {
+    #[doc(hidden)]
+    fn schema_info() -> CommandSchemaInfo;
+}
+
 pub(crate) trait ErasedCommand: Send + Sync + 'static {
     fn required_states(&self) -> Vec<(TypeId, &'static str)>;
+    fn schema_info(&self) -> Option<CommandSchemaInfo> {
+        None
+    }
     fn call(
         &self,
         ctx: InvokeContext,
@@ -281,6 +302,42 @@ where
 {
     fn required_states(&self) -> Vec<(TypeId, &'static str)> {
         H::required_states()
+    }
+
+    fn call(
+        &self,
+        ctx: InvokeContext,
+        body: IpcBody,
+    ) -> BoxFuture<'static, Result<IpcBody, ForgeError>> {
+        self.handler.call(ctx, body)
+    }
+}
+
+pub(crate) struct TypedCommandEntry<H, Marker> {
+    handler: H,
+    _marker: std::marker::PhantomData<fn() -> Marker>,
+}
+
+impl<H, Marker> TypedCommandEntry<H, Marker> {
+    pub(crate) fn new(handler: H) -> Self {
+        Self {
+            handler,
+            _marker: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<H, Marker> ErasedCommand for TypedCommandEntry<H, Marker>
+where
+    H: TypedCommandHandler<Marker>,
+    Marker: 'static,
+{
+    fn required_states(&self) -> Vec<(TypeId, &'static str)> {
+        <H as CommandHandler<Marker>>::required_states()
+    }
+
+    fn schema_info(&self) -> Option<CommandSchemaInfo> {
+        Some(H::schema_info())
     }
 
     fn call(
@@ -528,6 +585,117 @@ macro_rules! impl_command_handler {
                     let res: RawBytes = func($($E,)* raw).await.map_err(Into::into)?;
                     Ok(IpcBody::Bytes(res.0))
                 })
+            }
+        }
+
+        // Typed schema impls for all 6 arms:
+        impl<Func, Fut, Res, Err, $($E,)*> TypedCommandHandler<(NoPayload, ($($E,)*))> for Func
+        where
+            Func: Fn($($E,)*) -> Fut + Clone + Send + Sync + 'static,
+            Fut: Future<Output = Result<Res, Err>> + Send + 'static,
+            Res: Serialize + TsSchema + Send + 'static,
+            Err: Into<ForgeError> + Send + 'static,
+            $($E: FromContext + Send + 'static,)*
+        {
+            fn schema_info() -> CommandSchemaInfo {
+                let mut defs = std::collections::BTreeMap::new();
+                let result_ts = collect_schema::<Res>(&mut defs);
+                CommandSchemaInfo {
+                    payload_ts: "void".to_string(),
+                    result_ts,
+                    types: defs_to_vec(defs),
+                }
+            }
+        }
+
+        impl<Func, Fut, Req, Res, Err, $($E,)*> TypedCommandHandler<(WithPayload, ($($E,)*), Req)> for Func
+        where
+            Func: Fn($($E,)* Req) -> Fut + Clone + Send + Sync + 'static,
+            Fut: Future<Output = Result<Res, Err>> + Send + 'static,
+            Req: DeserializeOwned + TsSchema + Send + 'static,
+            Res: Serialize + TsSchema + Send + 'static,
+            Err: Into<ForgeError> + Send + 'static,
+            $($E: FromContext + Send + 'static,)*
+        {
+            fn schema_info() -> CommandSchemaInfo {
+                let mut defs = std::collections::BTreeMap::new();
+                let payload_ts = collect_schema::<Req>(&mut defs);
+                let result_ts = collect_schema::<Res>(&mut defs);
+                CommandSchemaInfo {
+                    payload_ts,
+                    result_ts,
+                    types: defs_to_vec(defs),
+                }
+            }
+        }
+
+        impl<Func, Fut, Res, Err, $($E,)*> TypedCommandHandler<(BinaryPayload, ($($E,)*))> for Func
+        where
+            Func: Fn($($E,)* RawBytes) -> Fut + Clone + Send + Sync + 'static,
+            Fut: Future<Output = Result<Res, Err>> + Send + 'static,
+            Res: Serialize + TsSchema + Send + 'static,
+            Err: Into<ForgeError> + Send + 'static,
+            $($E: FromContext + Send + 'static,)*
+        {
+            fn schema_info() -> CommandSchemaInfo {
+                let mut defs = std::collections::BTreeMap::new();
+                let result_ts = collect_schema::<Res>(&mut defs);
+                CommandSchemaInfo {
+                    payload_ts: "Uint8Array".to_string(),
+                    result_ts,
+                    types: defs_to_vec(defs),
+                }
+            }
+        }
+
+        impl<Func, Fut, Err, $($E,)*> TypedCommandHandler<(NoPayloadBinaryReply, ($($E,)*))> for Func
+        where
+            Func: Fn($($E,)*) -> Fut + Clone + Send + Sync + 'static,
+            Fut: Future<Output = Result<RawBytes, Err>> + Send + 'static,
+            Err: Into<ForgeError> + Send + 'static,
+            $($E: FromContext + Send + 'static,)*
+        {
+            fn schema_info() -> CommandSchemaInfo {
+                CommandSchemaInfo {
+                    payload_ts: "void".to_string(),
+                    result_ts: "Uint8Array".to_string(),
+                    types: Vec::new(),
+                }
+            }
+        }
+
+        impl<Func, Fut, Req, Err, $($E,)*> TypedCommandHandler<(WithPayloadBinaryReply, ($($E,)*), Req)> for Func
+        where
+            Func: Fn($($E,)* Req) -> Fut + Clone + Send + Sync + 'static,
+            Fut: Future<Output = Result<RawBytes, Err>> + Send + 'static,
+            Req: DeserializeOwned + TsSchema + Send + 'static,
+            Err: Into<ForgeError> + Send + 'static,
+            $($E: FromContext + Send + 'static,)*
+        {
+            fn schema_info() -> CommandSchemaInfo {
+                let mut defs = std::collections::BTreeMap::new();
+                let payload_ts = collect_schema::<Req>(&mut defs);
+                CommandSchemaInfo {
+                    payload_ts,
+                    result_ts: "Uint8Array".to_string(),
+                    types: defs_to_vec(defs),
+                }
+            }
+        }
+
+        impl<Func, Fut, Err, $($E,)*> TypedCommandHandler<(BinaryInOut, ($($E,)*))> for Func
+        where
+            Func: Fn($($E,)* RawBytes) -> Fut + Clone + Send + Sync + 'static,
+            Fut: Future<Output = Result<RawBytes, Err>> + Send + 'static,
+            Err: Into<ForgeError> + Send + 'static,
+            $($E: FromContext + Send + 'static,)*
+        {
+            fn schema_info() -> CommandSchemaInfo {
+                CommandSchemaInfo {
+                    payload_ts: "Uint8Array".to_string(),
+                    result_ts: "Uint8Array".to_string(),
+                    types: Vec::new(),
+                }
             }
         }
     };

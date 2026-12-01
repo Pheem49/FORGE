@@ -7,6 +7,7 @@ pub mod manifest;
 pub mod plugins;
 mod runtime;
 pub(crate) mod sandbox;
+pub mod schema;
 pub mod single_instance;
 pub(crate) mod util;
 pub mod window_state;
@@ -16,14 +17,15 @@ pub use tokio;
 
 pub use config::{
     AppConfig, AppMetaConfig, BundleConfig, CloseBehavior, Config, DevConfig, ExportedCommand,
-    MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig, PermissionMode, PermissionsConfig,
-    RuntimeConfig, RuntimeKind, SubmenuConfig, TrayConfig, UpdaterConfig, WindowConfig,
-    WindowPermissionOverride, WindowsSignConfig,
+    MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig, NamedTsType, PermissionMode,
+    PermissionsConfig, RuntimeConfig, RuntimeKind, ShellCommandRule, ShellConfig, SubmenuConfig,
+    TrayConfig, UpdaterConfig, WindowConfig, WindowPermissionOverride, WindowsSignConfig,
 };
 pub use error::{Error, ErrorKind, ForgeError, Result, codes};
-pub use handler::{CommandHandler, FromContext, Meta, RawBytes, State};
+pub use handler::{CommandHandler, FromContext, Meta, RawBytes, State, TypedCommandHandler};
 pub use headless::{HeadlessApp, RawResponse};
 pub use runtime::{AppHandle, WindowHandle, WindowOptions};
+pub use schema::TsSchema;
 pub use single_instance::{AcquireOutcome, SecondInstancePayload, SingleInstanceGuard};
 pub use window_state::{MonitorBounds, SavedWindowGeometry, WindowStateStore};
 
@@ -32,7 +34,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use handler::{CommandEntry, ErasedCommand, StateMap};
+use handler::{CommandEntry, ErasedCommand, StateMap, TypedCommandEntry};
 use kernel::ForgeKernel;
 use runtime::{HostCommand, ProcessDisposition, WindowRegistry};
 
@@ -160,6 +162,18 @@ impl App {
         self
     }
 
+    /// Registers an async command handler whose request/response types implement [`TsSchema`],
+    /// automatically exporting full TypeScript interfaces when `forge bindings` runs.
+    pub fn command_typed<H, Marker>(mut self, name: &'static str, handler: H) -> Self
+    where
+        H: TypedCommandHandler<Marker>,
+        Marker: 'static,
+    {
+        self.commands
+            .push((name, Arc::new(TypedCommandEntry::new(handler))));
+        self
+    }
+
     pub fn run(self) -> Result<()> {
         let export_path = export_commands_env_path();
         let early_kind = Config::peek_runtime_kind(&self.root_dir);
@@ -267,24 +281,13 @@ impl App {
 
     fn collect_exported_commands(&self) -> Vec<ExportedCommand> {
         let mut user_set = std::collections::HashSet::with_capacity(self.commands.len());
-        for &(name, _) in &self.commands {
-            user_set.insert(name);
-        }
         let mut full_map: HashMap<&'static str, Arc<dyn ErasedCommand>> = HashMap::new();
         for &(name, ref cmd) in &self.commands {
+            user_set.insert(name);
             full_map.insert(name, Arc::clone(cmd));
         }
         kernel::builtins::insert_builtin_commands(&mut full_map);
-
-        let mut list: Vec<ExportedCommand> = full_map
-            .keys()
-            .map(|&name| ExportedCommand {
-                name: name.to_string(),
-                builtin: !user_set.contains(name),
-            })
-            .collect();
-        list.sort_by(|a, b| a.name.cmp(&b.name));
-        list
+        build_exported_commands(&full_map, &user_set)
     }
 
     fn build_kernel(
@@ -330,14 +333,7 @@ impl App {
 
         let user_set: std::collections::HashSet<&str> =
             user_command_names.iter().copied().collect();
-        let mut exported_list: Vec<ExportedCommand> = command_map
-            .keys()
-            .map(|&name| ExportedCommand {
-                name: name.to_string(),
-                builtin: !user_set.contains(name),
-            })
-            .collect();
-        exported_list.sort_by(|a, b| a.name.cmp(&b.name));
+        let exported_list = build_exported_commands(&command_map, &user_set);
 
         let all_registered: Vec<&str> = command_map.keys().copied().collect();
         let permissions = kernel::permissions::PermissionPolicy::compile(&config.permissions)?;
@@ -404,6 +400,27 @@ impl App {
 
         Ok((Arc::new(kernel), commands_rx, exported_list))
     }
+}
+
+fn build_exported_commands(
+    command_map: &HashMap<&'static str, Arc<dyn ErasedCommand>>,
+    user_set: &std::collections::HashSet<&str>,
+) -> Vec<ExportedCommand> {
+    let mut list: Vec<ExportedCommand> = command_map
+        .iter()
+        .map(|(&name, cmd)| {
+            let schema = cmd.schema_info();
+            ExportedCommand {
+                name: name.to_string(),
+                builtin: !user_set.contains(name),
+                payload_ts: schema.as_ref().map(|s| s.payload_ts.clone()),
+                result_ts: schema.as_ref().map(|s| s.result_ts.clone()),
+                types: schema.map(|s| s.types).unwrap_or_default(),
+            }
+        })
+        .collect();
+    list.sort_by(|a, b| a.name.cmp(&b.name));
+    list
 }
 
 fn export_commands_env_path() -> Option<PathBuf> {

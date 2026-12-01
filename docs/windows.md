@@ -1,6 +1,6 @@
 # Multi-Window Management, Lifecycle & Window Controls
 
-FORGE v0.4 supports multiple native windows, declarative/imperative close interception, `always_on_top`, and unified frameless drag regions across both `webview` (`tao` + `wry`) and `cef` (Chromium Views API), coordinated through a label-keyed registry with zero procedural macros.
+FORGE v0.5 supports multiple native windows, declarative/imperative close interception, `always_on_top`, native OS file drag-and-drop (`window:file-drop`), and unified frameless drag regions across both `webview` (`tao` + `wry`) and `cef` (Chromium Views API), coordinated through a label-keyed registry with zero procedural macros.
 
 ---
 
@@ -47,6 +47,7 @@ create_on_startup = false
 - `on_close = "hide"`: Cancels destruction and hides the window (ideal for background tray apps).
 - `on_close = "emit"`: Cancels destruction and emits `window:close-requested` (`{ label }`) so your UI can prompt to save unsaved work before calling `await window.forge.window.destroy()`.
 - **Unified Frameless Dragging (`data-forge-drag-region`):** Mark any custom header element with `<header data-forge-drag-region>` (and interactive child controls with `data-forge-no-drag`). On `webview`, FORGE delegates primary mouse-down to `startDragging()`; on `cef`, FORGE wires CSS `-webkit-app-region: drag` into `CefDragHandler::on_draggable_regions_changed` → `Window::set_draggable_regions`.
+- **Native OS File Drag & Drop (`window:file-hover` / `window:file-drop` / `window:file-hover-cancelled`):** Delivers real OS `PathBuf` arrays across `webview` and `cef` without navigating the page (see [Native File Drop](file-drop.md)).
 
 ### JavaScript Bridge (`window.forge.window` & Inter-Window Events)
 

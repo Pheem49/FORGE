@@ -65,4 +65,4 @@ window.forge.listen("menu:click", ({ id }) => {
 ## 4. Limitations & Platform Notes
 
 - **Linux System Package:** Building and running `desktop-ui` on Linux requires `libgtk-3-dev` and `libayatana-appindicator3-dev` (verified automatically by `forge doctor`).
-- **CEF Runtime Behavior:** Because `tray-icon` and `muda` require a GTK main loop on Linux while `CefHost` runs Chromium's Views message pump, `AppHandle::set_tray` and `AppHandle::set_menu` return a typed `FORGE_UNSUPPORTED` (`501`) error on `cef` rather than silently no-oping.
+- **Dual-Runtime Parity (`webview` & `cef`):** On `webview`, menus attach directly to the OS window (`NSApp` / `HWND` / `gtk::Window`) and tray icons pump on the main event loop. On `cef` (v0.5+), menus render natively via CEF Views (`MenuButton` + `MenuModel` top bar on Linux/Windows, `NSApp` on macOS) and Linux tray icons pump on an isolated background GTK worker thread (`LinuxGtkTrayThread`) while keeping `cef::run_message_loop()` intact.

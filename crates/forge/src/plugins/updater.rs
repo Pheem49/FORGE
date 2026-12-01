@@ -22,7 +22,7 @@ use crate::manifest::{
 use crate::runtime::WindowHandle;
 use crate::sandbox::Sandbox;
 use crate::util::{constant_time_eq, sanitize_identifier};
-use crate::{App, Plugin, State};
+use crate::{App, Plugin, State, impl_forge_schema};
 
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024; // 1 MiB
 const MAX_ARTIFACT_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB
@@ -40,6 +40,18 @@ pub struct AvailableUpdate {
     pub sha256: String,
 }
 
+impl_forge_schema!(
+    struct AvailableUpdate {
+        current_version: String,
+        version: String,
+        notes: Option<String>,
+        pub_date: Option<String>,
+        platform: String,
+        url: String,
+        sha256: String,
+    }
+);
+
 /// Outcome returned by `updater.download_and_install` once Ed25519 & SHA-256 verification succeeds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -50,6 +62,28 @@ pub enum ApplyOutcome {
     InstallerLaunched { version: String, path: PathBuf },
     /// Verified artifact was staged into the sandboxed updates directory.
     Staged { version: String, path: PathBuf },
+}
+
+impl crate::TsSchema for ApplyOutcome {
+    fn ts_type() -> String {
+        "ApplyOutcome".to_string()
+    }
+
+    fn register_defs(defs: &mut std::collections::BTreeMap<String, String>) {
+        if defs.contains_key("ApplyOutcome") {
+            return;
+        }
+        defs.insert(
+            "ApplyOutcome".to_string(),
+            concat!(
+                "export type ApplyOutcome =\n",
+                "  | { status: \"installed_needs_restart\"; version: string }\n",
+                "  | { status: \"installer_launched\"; version: string; path: string }\n",
+                "  | { status: \"staged\"; version: string; path: string };"
+            )
+            .to_string(),
+        );
+    }
 }
 
 /// Seam for fetching remote `latest.json` manifests and update binaries.
@@ -375,8 +409,8 @@ impl UpdaterPlugin {
 impl Plugin for UpdaterPlugin {
     fn apply(self, app: App) -> App {
         app.state(self.inner)
-            .command("updater.check", updater_check)
-            .command("updater.download_and_install", updater_download_and_install)
+            .command_typed("updater.check", updater_check)
+            .command_typed("updater.download_and_install", updater_download_and_install)
     }
 }
 

@@ -6,7 +6,7 @@ use std::time::Duration;
 use forge::plugins::{
     AppFsPlugin, ClipboardPlugin, DeepLinkPlugin, DialogPlugin, NotificationPlugin, OpenerPlugin,
 };
-use forge::{App, AppConfig, ForgeError, RawBytes, State, WindowHandle};
+use forge::{App, AppConfig, ForgeError, RawBytes, State, WindowHandle, impl_forge_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -21,6 +21,12 @@ pub struct GreetInput {
     pub name: String,
 }
 
+impl_forge_schema!(
+    struct GreetInput {
+        name: String,
+    }
+);
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GreetOutput {
     pub greeting: String,
@@ -28,11 +34,26 @@ pub struct GreetOutput {
     pub invocations: u64,
 }
 
+impl_forge_schema!(
+    struct GreetOutput {
+        greeting: String,
+        runtime: String,
+        invocations: u64,
+    }
+);
+
 #[derive(Debug, Deserialize)]
 pub struct CounterStep {
     pub step: u64,
     pub sync_window_title: bool,
 }
+
+impl_forge_schema!(
+    struct CounterStep {
+        step: u64,
+        sync_window_title: bool,
+    }
+);
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CounterOutput {
@@ -40,10 +61,23 @@ pub struct CounterOutput {
     pub window_title: String,
 }
 
+impl_forge_schema!(
+    struct CounterOutput {
+        value: u64,
+        window_title: String,
+    }
+);
+
 #[derive(Debug, Deserialize)]
 pub struct WindowActionReq {
     pub action: String,
 }
+
+impl_forge_schema!(
+    struct WindowActionReq {
+        action: String,
+    }
+);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct HostStatus {
@@ -55,6 +89,18 @@ pub struct HostStatus {
     pub arch: String,
     pub counter: u64,
 }
+
+impl_forge_schema!(
+    struct HostStatus {
+        app_name: String,
+        version: String,
+        runtime: String,
+        pid: u32,
+        os: String,
+        arch: String,
+        counter: u64,
+    }
+);
 
 async fn host_status(
     state: State<WorkbenchState>,
@@ -174,11 +220,11 @@ pub fn build_app(root: Option<&Path>, fs_root_override: Option<&Path>) -> App {
             });
             Ok(())
         })
-        .command("host.status", host_status)
-        .command("bench.greet", greet)
-        .command("bench.increment", step_counter)
-        .command("bench.window", window_control)
-        .command("bench.reverse_bytes", reverse_bytes)
+        .command_typed("host.status", host_status)
+        .command_typed("bench.greet", greet)
+        .command_typed("bench.increment", step_counter)
+        .command_typed("bench.window", window_control)
+        .command_typed("bench.reverse_bytes", reverse_bytes)
 }
 
 fn main() -> forge::Result<()> {
@@ -203,7 +249,7 @@ mod tests {
 
         let status: HostStatus = app.invoke_unit("host.status").await.unwrap();
         assert_eq!(status.app_name, "hello-forge");
-        assert_eq!(status.version, "0.4.0");
+        assert_eq!(status.version, "0.5.0");
 
         let rev = app
             .invoke_raw("bench.reverse_bytes", vec![1u8, 2, 3, 4])

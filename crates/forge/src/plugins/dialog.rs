@@ -4,13 +4,20 @@ use std::sync::{Arc, Mutex};
 use rfd::{AsyncFileDialog, AsyncMessageDialog, MessageButtons, MessageDialogResult};
 use serde::{Deserialize, Serialize};
 
-use crate::{App, ForgeError, Plugin, State};
+use crate::{App, ForgeError, Plugin, State, impl_forge_schema};
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct FileFilterSpec {
     pub name: String,
     pub extensions: Vec<String>,
 }
+
+impl_forge_schema!(
+    struct FileFilterSpec {
+        name: String,
+        extensions: Vec<String>,
+    }
+);
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -20,6 +27,12 @@ pub struct OpenDialogReq {
     pub filters: Vec<FileFilterSpec>,
 }
 
+impl_forge_schema!(struct OpenDialogReq {
+    title?: String,
+    directory?: bool,
+    filters?: Vec<FileFilterSpec>,
+});
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SaveDialogReq {
@@ -27,11 +40,23 @@ pub struct SaveDialogReq {
     pub file_name: Option<String>,
 }
 
+impl_forge_schema!(struct SaveDialogReq {
+    title?: String,
+    file_name?: String,
+});
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ConfirmDialogReq {
     pub title: String,
     pub description: String,
 }
+
+impl_forge_schema!(
+    struct ConfirmDialogReq {
+        title: String,
+        description: String,
+    }
+);
 
 #[derive(Clone)]
 enum DialogBackend {
@@ -92,9 +117,9 @@ impl Plugin for DialogPlugin {
             ctx.insert_state(DialogState(backend));
             Ok(())
         })
-        .command("dialog.open", dialog_open)
-        .command("dialog.save", dialog_save)
-        .command("dialog.confirm", dialog_confirm)
+        .command_typed("dialog.open", dialog_open)
+        .command_typed("dialog.save", dialog_save)
+        .command_typed("dialog.confirm", dialog_confirm)
     }
 }
 

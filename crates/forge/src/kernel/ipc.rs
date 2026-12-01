@@ -81,6 +81,15 @@ impl ForgeKernel {
             let events = window.mark_js_ready_and_drain_early();
             return json_ok_response(&json!(events), csp);
         }
+        if cmd_name == "__forge_complete_file_drop" {
+            // Security invariant: ignore `req.body` completely so untrusted JS cannot spoof OS paths.
+            let dropped = self.registry.complete_pending_file_drop(window.label());
+            return json_ok_response(&json!({ "dropped": dropped.len() }), csp);
+        }
+        if cmd_name == "__forge_cancel_file_drag" {
+            let cancelled = self.registry.cancel_pending_file_drag(window.label());
+            return json_ok_response(&json!({ "cancelled": cancelled }), csp);
+        }
         if self.smoke_test_enabled && cmd_name == "__forge_ready" {
             let ua = serde_json::from_slice::<Value>(&req.body)
                 .ok()

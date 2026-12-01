@@ -3,12 +3,18 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::sandbox::Sandbox;
-use crate::{App, Error, ForgeError, Meta, Plugin, RawBytes, State};
+use crate::{App, Error, ForgeError, Meta, Plugin, RawBytes, State, impl_forge_schema};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct FsPathReq {
     pub path: String,
 }
+
+impl_forge_schema!(
+    struct FsPathReq {
+        path: String,
+    }
+);
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct FsWriteReq {
@@ -16,11 +22,22 @@ pub struct FsWriteReq {
     pub contents: String,
 }
 
+impl_forge_schema!(
+    struct FsWriteReq {
+        path: String,
+        contents: String,
+    }
+);
+
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct FsListReq {
     pub path: Option<String>,
 }
+
+impl_forge_schema!(struct FsListReq {
+    path?: String,
+});
 
 /// Sandboxed application data storage plugin (`fs.read_text`, `fs.write_text`,
 /// `fs.list_dir`, `fs.remove_file`), confining all operations strictly inside
@@ -67,12 +84,12 @@ impl Plugin for AppFsPlugin {
             ctx.insert_state(sandbox);
             Ok(())
         })
-        .command("fs.read_text", fs_read_text)
-        .command("fs.write_text", fs_write_text)
-        .command("fs.read_bytes", fs_read_bytes)
-        .command("fs.write_bytes", fs_write_bytes)
-        .command("fs.list_dir", fs_list_dir)
-        .command("fs.remove_file", fs_remove_file)
+        .command_typed("fs.read_text", fs_read_text)
+        .command_typed("fs.write_text", fs_write_text)
+        .command_typed("fs.read_bytes", fs_read_bytes)
+        .command_typed("fs.write_bytes", fs_write_bytes)
+        .command_typed("fs.list_dir", fs_list_dir)
+        .command_typed("fs.remove_file", fs_remove_file)
     }
 }
 

@@ -7,7 +7,8 @@ use serde_json::Value;
 
 use crate::config::{AppConfig, CloseBehavior, RuntimeKind};
 use crate::error::ForgeError;
-use crate::handler::{CommandEntry, CommandHandler, ErasedCommand};
+use crate::handler::{ErasedCommand, TypedCommandEntry, TypedCommandHandler};
+use crate::impl_forge_schema;
 use crate::runtime::{AppHandle, WindowHandle, WindowOptions};
 
 #[derive(Debug, Default, Deserialize)]
@@ -16,11 +17,19 @@ struct MinimizeReq {
     minimized: Option<bool>,
 }
 
+impl_forge_schema!(struct MinimizeReq {
+    minimized?: bool,
+});
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct MaximizeReq {
     maximized: Option<bool>,
 }
+
+impl_forge_schema!(struct MaximizeReq {
+    maximized?: bool,
+});
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -28,20 +37,42 @@ struct FullscreenReq {
     fullscreen: Option<bool>,
 }
 
+impl_forge_schema!(struct FullscreenReq {
+    fullscreen?: bool,
+});
+
 #[derive(Debug, Deserialize)]
 struct AlwaysOnTopReq {
     always_on_top: bool,
 }
+
+impl_forge_schema!(
+    struct AlwaysOnTopReq {
+        always_on_top: bool,
+    }
+);
 
 #[derive(Debug, Deserialize)]
 struct SetOnCloseReq {
     on_close: CloseBehavior,
 }
 
+impl_forge_schema!(
+    struct SetOnCloseReq {
+        on_close: CloseBehavior,
+    }
+);
+
 #[derive(Debug, Deserialize)]
 struct SetTitleReq {
     title: String,
 }
+
+impl_forge_schema!(
+    struct SetTitleReq {
+        title: String,
+    }
+);
 
 #[derive(Debug, Deserialize)]
 struct CreateWindowReq {
@@ -59,12 +90,32 @@ struct CreateWindowReq {
     on_close: Option<CloseBehavior>,
 }
 
+impl_forge_schema!(struct CreateWindowReq {
+    label: String,
+    url?: String,
+    title?: String,
+    width?: u32,
+    height?: u32,
+    x?: i32,
+    y?: i32,
+    resizable?: bool,
+    decorations?: bool,
+    visible?: bool,
+    always_on_top?: bool,
+    on_close?: CloseBehavior,
+});
+
 #[derive(Debug, Deserialize)]
 struct EmitAllReq {
     event: String,
     #[serde(default)]
     payload: Value,
 }
+
+impl_forge_schema!(struct EmitAllReq {
+    event: String,
+    payload?: Value,
+});
 
 #[derive(Debug, Deserialize)]
 struct EmitToReq {
@@ -73,6 +124,12 @@ struct EmitToReq {
     #[serde(default)]
     payload: Value,
 }
+
+impl_forge_schema!(struct EmitToReq {
+    target: String,
+    event: String,
+    payload?: Value,
+});
 
 pub(crate) fn insert_builtin_commands(map: &mut HashMap<&'static str, Arc<dyn ErasedCommand>>) {
     register_default(map, "window.close", builtin_window_close);
@@ -102,11 +159,11 @@ fn register_default<H, Marker>(
     name: &'static str,
     handler: H,
 ) where
-    H: CommandHandler<Marker>,
+    H: TypedCommandHandler<Marker>,
     Marker: 'static,
 {
     map.entry(name)
-        .or_insert_with(|| Arc::new(CommandEntry::new(handler)));
+        .or_insert_with(|| Arc::new(TypedCommandEntry::new(handler)));
 }
 
 async fn builtin_window_close(win: WindowHandle) -> Result<(), Infallible> {

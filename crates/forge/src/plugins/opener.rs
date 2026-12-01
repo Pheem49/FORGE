@@ -4,12 +4,18 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ForgeError, codes};
-use crate::{App, Plugin, State};
+use crate::{App, Plugin, State, impl_forge_schema};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct OpenUrlReq {
     pub url: String,
 }
+
+impl_forge_schema!(
+    struct OpenUrlReq {
+        url: String,
+    }
+);
 
 /// Seam for delegating validated external URLs to the host OS browser / mail handler.
 pub trait UrlOpener: Send + Sync + 'static {
@@ -128,7 +134,7 @@ impl Plugin for OpenerPlugin {
             allowed_schemes: self.allowed_schemes,
             opener: self.opener,
         })
-        .command("opener.open_url", opener_open_url)
+        .command_typed("opener.open_url", opener_open_url)
     }
 }
 

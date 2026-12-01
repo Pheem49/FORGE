@@ -2,12 +2,18 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{App, ForgeError, Plugin, State};
+use crate::{App, ForgeError, Plugin, State, impl_forge_schema};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct WriteClipboardReq {
     pub text: String,
 }
+
+impl_forge_schema!(
+    struct WriteClipboardReq {
+        text: String,
+    }
+);
 
 #[derive(Clone)]
 enum ClipboardBackend {
@@ -52,8 +58,8 @@ impl Plugin for ClipboardPlugin {
             ctx.insert_state(ClipboardState(backend));
             Ok(())
         })
-        .command("clipboard.read_text", read_text)
-        .command("clipboard.write_text", write_text)
+        .command_typed("clipboard.read_text", read_text)
+        .command_typed("clipboard.write_text", write_text)
     }
 }
 

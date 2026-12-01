@@ -2,13 +2,20 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{App, AppConfig, ForgeError, Plugin, State};
+use crate::{App, AppConfig, ForgeError, Plugin, State, impl_forge_schema};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SendNotificationReq {
     pub title: String,
     pub body: String,
 }
+
+impl_forge_schema!(
+    struct SendNotificationReq {
+        title: String,
+        body: String,
+    }
+);
 
 #[derive(Clone)]
 enum NotificationBackend {
@@ -58,7 +65,7 @@ impl Plugin for NotificationPlugin {
             ctx.insert_state(NotificationState(backend));
             Ok(())
         })
-        .command("notification.send", send_notification)
+        .command_typed("notification.send", send_notification)
     }
 }
 

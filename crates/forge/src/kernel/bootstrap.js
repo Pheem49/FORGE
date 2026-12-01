@@ -167,6 +167,32 @@
     }
   }
 
+  function installNativeFileDropGuards() {
+    window.addEventListener("dragover", (ev) => {
+      if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes("Files")) {
+        ev.preventDefault();
+      }
+    });
+    window.addEventListener("drop", (ev) => {
+      if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes("Files")) {
+        ev.preventDefault();
+        if (RUNTIME === "cef") {
+          invoke("__forge_complete_file_drop").catch(() => {});
+        }
+      }
+    });
+    if (RUNTIME === "cef") {
+      window.addEventListener("dragleave", (ev) => {
+        if (
+          ev.relatedTarget === null ||
+          (document.documentElement && !document.documentElement.contains(ev.relatedTarget))
+        ) {
+          invoke("__forge_cancel_file_drag").catch(() => {});
+        }
+      });
+    }
+  }
+
   Object.defineProperty(window, "__forge_dispatch", {
     value: dispatch,
     writable: false,
@@ -192,6 +218,7 @@
 
   window.addEventListener("DOMContentLoaded", () => {
     installUnifiedDragRegions();
+    installNativeFileDropGuards();
     invoke("__forge_drain_events").then((queued) => {
       if (Array.isArray(queued)) {
         for (const [ev, payload] of queued) {

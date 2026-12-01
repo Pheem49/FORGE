@@ -11,6 +11,9 @@ use crate::kernel::ForgeKernel;
 
 pub(crate) mod windows;
 
+#[cfg(all(feature = "desktop-ui", any(feature = "webview", feature = "cef")))]
+pub(crate) mod desktop_ui;
+
 #[cfg(feature = "webview")]
 pub(crate) mod webview;
 

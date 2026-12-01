@@ -219,7 +219,7 @@ items = [
     app.click_menu("forge.quit");
     assert!(app.is_closed());
 
-    // On CEF runtime, `AppHandle::set_tray` / `set_menu` return typed FORGE_UNSUPPORTED (501)
+    // On CEF runtime (v0.5+), `AppHandle::set_tray` and `set_menu` are natively supported!
     let cef_app = App::new()
         .configure(|cfg| {
             cfg.runtime.default = RuntimeKind::Cef;
@@ -227,12 +227,17 @@ items = [
         })
         .headless()
         .unwrap();
-    let err = cef_app
+    cef_app
         .app_handle()
-        .set_tray(TrayConfig::default())
-        .unwrap_err();
-    assert_eq!(err.code, codes::UNSUPPORTED);
-    assert_eq!(err.kind(), ErrorKind::Unsupported);
+        .set_tray(TrayConfig {
+            tooltip: Some("CEF Tray".into()),
+            ..Default::default()
+        })
+        .expect("CEF set_tray should succeed in v0.5+");
+    assert_eq!(
+        cef_app.tray().and_then(|t| t.tooltip),
+        Some("CEF Tray".to_string())
+    );
 }
 
 #[test]

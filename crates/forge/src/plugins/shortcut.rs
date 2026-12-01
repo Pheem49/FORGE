@@ -4,10 +4,9 @@ use std::sync::{Arc, Mutex};
 use global_hotkey::hotkey::HotKey;
 use serde::{Deserialize, Serialize};
 
-use crate::config::RuntimeKind;
 use crate::error::{ForgeError, codes};
 use crate::runtime::{AppHandle, HostCommand};
-use crate::{App, Plugin, State};
+use crate::{App, Plugin, State, impl_forge_schema};
 
 type ShortcutCallback = Arc<dyn Fn(AppHandle, &str) + Send + Sync + 'static>;
 
@@ -15,6 +14,12 @@ type ShortcutCallback = Arc<dyn Fn(AppHandle, &str) + Send + Sync + 'static>;
 pub struct ShortcutReq {
     pub accelerator: String,
 }
+
+impl_forge_schema!(
+    struct ShortcutReq {
+        accelerator: String,
+    }
+);
 
 /// Seam for registering and unregistering OS global keyboard shortcuts.
 pub trait ShortcutBackend: Send + Sync + 'static {
@@ -105,15 +110,6 @@ impl Plugin for GlobalShortcutPlugin {
 
         app.setup(move |ctx| {
             let app_handle = ctx.app_handle();
-            if !initial.is_empty()
-                && app_handle.registry.runtime_kind() == RuntimeKind::Cef
-                && !app_handle.registry.is_headless()
-            {
-                return Err(crate::Error::SetupFailed(
-                    "global shortcuts are not supported on the CEF runtime (use runtime = \"webview\")"
-                        .into(),
-                ));
-            }
 
             let state = ShortcutState {
                 backend,
@@ -146,20 +142,11 @@ impl Plugin for GlobalShortcutPlugin {
             ctx.insert_state(state);
             Ok(())
         })
-        .command("shortcut.register", shortcut_register)
-        .command("shortcut.unregister", shortcut_unregister)
-        .command("shortcut.unregister_all", shortcut_unregister_all)
-        .command("shortcut.list", shortcut_list)
+        .command_typed("shortcut.register", shortcut_register)
+        .command_typed("shortcut.unregister", shortcut_unregister)
+        .command_typed("shortcut.unregister_all", shortcut_unregister_all)
+        .command_typed("shortcut.list", shortcut_list)
     }
-}
-
-fn ensure_shortcut_supported(app: &AppHandle) -> Result<(), ForgeError> {
-    if app.registry.runtime_kind() == RuntimeKind::Cef && !app.registry.is_headless() {
-        return Err(ForgeError::unsupported(
-            "global shortcuts are not supported on the CEF runtime (use runtime = \"webview\")",
-        ));
-    }
-    Ok(())
 }
 
 async fn shortcut_register(
@@ -167,7 +154,6 @@ async fn shortcut_register(
     state: State<ShortcutState>,
     req: ShortcutReq,
 ) -> Result<(), ForgeError> {
-    ensure_shortcut_supported(&app)?;
     let trimmed = req.accelerator.trim().to_string();
     let hk: HotKey = trimmed.parse().map_err(|e| {
         ForgeError::bad_request(
@@ -188,7 +174,6 @@ async fn shortcut_unregister(
     state: State<ShortcutState>,
     req: ShortcutReq,
 ) -> Result<bool, ForgeError> {
-    ensure_shortcut_supported(&app)?;
     let trimmed = req.accelerator.trim().to_string();
     let hk: HotKey = trimmed.parse().map_err(|e| {
         ForgeError::bad_request(
@@ -214,7 +199,6 @@ async fn shortcut_unregister_all(
     app: AppHandle,
     state: State<ShortcutState>,
 ) -> Result<(), ForgeError> {
-    ensure_shortcut_supported(&app)?;
     state.backend.unregister_all(&app)?;
     if let Ok(mut map) = state.registered.lock() {
         map.clear();
@@ -222,11 +206,7 @@ async fn shortcut_unregister_all(
     Ok(())
 }
 
-async fn shortcut_list(
-    app: AppHandle,
-    state: State<ShortcutState>,
-) -> Result<Vec<String>, ForgeError> {
-    ensure_shortcut_supported(&app)?;
+async fn shortcut_list(state: State<ShortcutState>) -> Result<Vec<String>, ForgeError> {
     let mut list: Vec<String> = state
         .registered
         .lock()

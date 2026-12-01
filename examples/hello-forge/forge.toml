@@ -1,7 +1,7 @@
 [app]
 name = "hello-forge"
-version = "0.4.0"
-description = "FORGE v0.4 Dual-Engine Desktop Workbench"
+version = "0.5.0"
+description = "FORGE v0.5 Dual-Engine Desktop Workbench"
 identifier = "dev.forge.hello"
 assets = "ui"
 schemes = ["hello-forge"]
