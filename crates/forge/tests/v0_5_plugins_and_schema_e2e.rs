@@ -8,9 +8,11 @@
 use std::path::PathBuf;
 
 use forge::manifest::ShellCommandRule;
+#[cfg(unix)]
+use forge::plugins::OsShellExecutor;
 use forge::plugins::{
-    AppFsPlugin, GlobalShortcutPlugin, MemoryVaultStore, OsShellExecutor, RecordedShellExecutor,
-    ShellOutput, ShellPlugin, ShellSpawnResult, VaultPlugin,
+    AppFsPlugin, GlobalShortcutPlugin, MemoryVaultStore, RecordedShellExecutor, ShellOutput,
+    ShellPlugin, ShellSpawnResult, VaultPlugin,
 };
 use forge::{
     App, ErrorKind, ForgeError, MenuConfig, MenuItemConfig, RawBytes, RuntimeKind, SubmenuConfig,

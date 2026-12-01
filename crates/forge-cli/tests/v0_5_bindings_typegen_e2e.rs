@@ -188,7 +188,10 @@ allow_flags = false
     )
     .unwrap();
 
-    assert_eq!(out, ui_dir.join("forge-commands.d.ts"));
+    assert_eq!(
+        fs::canonicalize(&out).unwrap(),
+        fs::canonicalize(ui_dir.join("forge-commands.d.ts")).unwrap()
+    );
     let written = fs::read_to_string(&out).unwrap();
     assert!(written.contains("export interface ShellInvokeReq"));
     assert!(written.contains("export interface ShellOutput"));
