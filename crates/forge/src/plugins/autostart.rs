@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::error::{ForgeError, codes};
+#[cfg(not(target_os = "windows"))]
 use crate::sandbox::Sandbox;
 use crate::{App, Plugin, State};
 
@@ -28,6 +29,7 @@ pub trait AutostartBackend: Send + Sync + 'static {
 /// - **Windows:** `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` via `reg.exe`
 #[derive(Default, Clone)]
 pub struct OsAutostartBackend {
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     explicit_dir: Option<PathBuf>,
 }
 

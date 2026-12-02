@@ -692,7 +692,7 @@ fn show_native_context_menu(
     {
         use tao::platform::macos::WindowExtMacOS;
         unsafe {
-            let _ = menu.show_context_menu_for_nsview(window.ns_view() as isize, pos);
+            let _ = menu.show_context_menu_for_nsview(window.ns_view().cast_const(), pos);
         }
     }
 }
