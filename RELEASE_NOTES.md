@@ -4,6 +4,19 @@ All notable features, architectural milestones, and developer tooling updates fo
 
 ---
 
+## v1.0.0 — "Write Once. Choose Your Runtime. Ship Anywhere." (2026-12-02)
+
+**FORGE 1.0.0** is our first **General Availability** release, delivering a SemVer-stable, zero-proc-macro Rust desktop application platform that lets you switch freely between **OS System WebViews (`webview`)** and **Chromium 156 (`cef`)** without changing a single line of application code.
+
+### 1.0 Platform Highlights
+- **Dual-Runtime Parity (`webview` + Chromium 156 `cef`):** Multi-window management, close interception (`on_close`), unified frameless drag regions (`[data-forge-drag-region]`), Dark/Light Theme (`window:theme-changed`), Native Context Menus, Screen/Display API, System Tray, Native Menu Bars, Global Shortcuts, Native OS File Drop, Single-Instance Lock, Window State Persistence, SPA `spa_fallback`, and RFC 9110 HTTP `Range` (`206` / `416`) media streaming.
+- **Zero-Macro JSON, Binary & Streaming IPC:** Plain `async fn` handlers with `State<T>`, `Meta<T>`, `RawBytes`, `Channel<T>`, `WindowHandle`, `AppHandle`, and `AppConfig` extractors, plus automatic TypeScript `.d.ts` interface & `ForgeStreamTypes` generation via `forge bindings`.
+- **14 Built-in Native Plugins (`forge::plugins`):** Dialog, Clipboard, Notification, Sandboxed FS, Atomic KV Store, Rolling File Logger & Crash Reports, Cross-OS Autostart, Allow-Listed CORS-Free HTTP Client, OS Keychain (`VaultPlugin`), Allow-Listed Sidecar Execution & Live Streaming (`ShellPlugin`), Safe URL Opener, Global Shortcuts, Custom URI Deep Links, and Ed25519 Signed Auto-Updater.
+- **Production Security & Performance:** Deny-by-default `[permissions]`, constant-time 256-bit `X-Forge-Token` CSRF defense, canonical symlink-safe `Sandbox`, SSRF-checked redirects, panic containment, **0.68 ms** avg `App::headless()` boot, **187,479 ops/sec** JSON IPC (`p50 = 3.4 µs`), **61,034 MiB/s** 1 MiB `RawBytes` throughput, and **469,547 chunks/sec** streaming IPC.
+- **Complete Cross-OS Packaging & 3-OS CI:** `forge build` for `.deb`, `.AppImage`, `.tar.gz`, NSIS `.exe`, WiX v4 `.msi`, `.zip`, `.app`, `.dmg`, macOS `--universal` fat binaries, Apple `codesign` + `notarytool`, Windows `signtool`, Ed25519 `latest.json`, and `SHA256SUMS`—backed by 1.x SemVer stability (`docs/stability-policy.md`) and MSRV Rust `1.92+`.
+
+---
+
 ## v0.9.0 — "Release Candidate: Dogfooding, API Freeze & Production Trust" (2026-12-02)
 
 FORGE v0.9 is the **1.0 Release Candidate**, freezing the `1.0` public API contract, proving the full desktop stack in a real-world showcase application (`examples/forge-studio/`), publishing reproducible release benchmarks, and adding formal security, migration, and SemVer stability documentation.

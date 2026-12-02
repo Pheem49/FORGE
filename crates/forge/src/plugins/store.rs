@@ -44,7 +44,7 @@ pub trait StoreBackend: Send + Sync + 'static {
     fn save(&self, data: &BTreeMap<String, Value>) -> Result<(), ForgeError>;
 }
 
-/// Atomic, symlink-safe JSON file backend confined via [`Sandbox`].
+/// Atomic, symlink-safe JSON file backend confined via `Sandbox`.
 pub struct FileStoreBackend {
     sandbox: Sandbox,
 }

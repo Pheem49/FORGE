@@ -21,19 +21,19 @@
 | **Bundle Size** | ~2–6 MB standalone / `.deb` / NSIS | Self-contained Chromium bundle / AppImage |
 | **Code Changes** | None | None |
 
-* **Zero Proc-Macros, End-to-End Typed & Binary IPC:** Write standard `async fn` handlers with `State<T>`, `Meta<T>`, `RawBytes`, `WindowHandle`, `AppHandle`, and `AppConfig` extractors—plus `App::command_typed` + `impl_forge_schema!` for automatic TypeScript `interface` generation via `forge bindings`.
-* **Safe by Default (`[permissions]`):** Strict capability allow-list (`mode = "enforce"`), Same-Origin `forge://localhost` protocol, 256-bit `X-Forge-Token` CSRF protection, and canonical symlink-safe sandboxing.
-* **Sub-5ms Headless + Live Smoke Testing:** Verify 95%+ of your app in milliseconds via `App::headless()`, plus prove real native window & IPC execution in CI with `FORGE_SMOKE_TEST=1`.
-* **Trusted Cross-OS Bundler & OTA Updater:** `forge build` generates icons, embeds UI assets, packages `.deb`, `.AppImage`, `.tar.gz`, NSIS `.exe`, `.zip`, `.app`, and `.dmg`, code-signs & notarizes macOS/Windows builds, and emits Ed25519-signed `latest.json` manifests for `UpdaterPlugin`.
+* **Zero Proc-Macros, End-to-End Typed, Binary & Streaming IPC:** Write standard `async fn` handlers with `State<T>`, `Meta<T>`, `RawBytes`, `Channel<T>`, `WindowHandle`, `AppHandle`, and `AppConfig` extractors—plus `App::command_typed` + `impl_forge_schema!` for automatic TypeScript `interface` & `ForgeStreamTypes` generation via `forge bindings`.
+* **Safe by Default (`[permissions]`):** Strict capability allow-list (`mode = "enforce"`), Same-Origin `forge://localhost` protocol, 256-bit `X-Forge-Token` CSRF protection, SSRF-checked `HttpPlugin`, and canonical symlink-safe sandboxing.
+* **Sub-ms Headless + 3-OS Live Smoke Testing:** Verify 95%+ of your app in `0.68 ms/boot` via `App::headless()` (`187k ops/sec` JSON IPC, `61 GiB/s` `RawBytes`), plus prove real native window & IPC execution across Linux (WebView + CEF), Windows, and macOS CI with `FORGE_SMOKE_TEST=1`.
+* **Trusted Cross-OS Bundler & OTA Updater:** `forge build` generates icons, embeds UI assets, packages `.deb`, `.AppImage`, `.tar.gz`, NSIS `.exe`, WiX v4 `.msi`, `.zip`, `.app`, `.dmg`, and macOS `--universal` fat binaries, code-signs & notarizes macOS/Windows builds, and emits Ed25519-signed `latest.json` manifests for `UpdaterPlugin`.
 
 ---
 
 ## What It Can Do
 
-* **Dual Desktop Runtimes:** Switch between `webview` and `cef` via a single CLI flag (with automated `~/.cache/forge/cef` binary provisioning and unified `[data-forge-drag-region]` custom titlebars).
-* **Multi-Window, Lifecycle, Native File Drop, System Tray & Menus:** Declarative `[windows.<label>]`, close interception (`on_close = "close" | "hide" | "emit"`), `always_on_top`, native OS file drag & drop (`window:file-drop`), `[tray]`, `[menu]`, single-instance lock (`[app] single_instance = true`), and persistent window geometry (`remember_state = true`)—with full parity across both `webview` and `cef`.
-* **Starter Templates & Typed DX:** `forge new` for `vanilla`, `react`, `vue`, and `svelte`, `forge bindings` for full Rust → TypeScript `.d.ts` interface generation, `forge signer keygen`, `forge permissions init`, and `forge doctor`.
-* **Native Desktop Plugins (`forge::plugins`):** File Dialogs, Clipboard, OS Notifications, Sandboxed Text/Binary App Storage, OS Keychain (`VaultPlugin`), Allow-Listed Sidecar Execution (`ShellPlugin`), Safe URL Opener, Global Shortcuts, Custom URI Deep Links (`myapp://`), and Signed Auto-Updater.
+* **Dual Desktop Runtimes:** Switch between `webview` and `cef` via a single CLI flag (with automated `~/.cache/forge/cef` binary provisioning, unified `[data-forge-drag-region]` custom titlebars, SPA `spa_fallback`, and RFC 9110 HTTP `Range` media streaming).
+* **Full Desktop UX Parity:** Declarative `[windows.<label>]`, close interception (`on_close = "close" | "hide" | "emit"`), `always_on_top`, Dark/Light Theme (`window:theme-changed`), Native Context Menus (`window.show_context_menu`), Screen/Display API (`screen.displays`), native OS file drag & drop (`window:file-drop`), `[tray]`, `[menu]`, single-instance lock, persistent window geometry, and LIFO `App::on_exit` graceful shutdown—across both `webview` and `cef`.
+* **Starter Templates & Typed DX:** `forge new` for `vanilla`, `react`, `vue`, and `svelte`, `forge bindings` for full Rust → TypeScript `.d.ts` interface & stream typegen, `forge signer keygen`, `forge permissions init`, and `forge doctor`.
+* **14 Native Desktop Plugins (`forge::plugins`):** File Dialogs, Clipboard, OS Notifications, Sandboxed Text/Binary App Storage, Atomic KV Store (`StorePlugin`), Rolling File Logger & Crash Reports (`LogPlugin`), Launch-at-Login (`AutostartPlugin`), Allow-Listed CORS-Free HTTP Client (`HttpPlugin`), OS Keychain (`VaultPlugin`), Allow-Listed Sidecar Execution & Live Streaming (`ShellPlugin`), Safe URL Opener, Global Shortcuts, Custom URI Deep Links (`myapp://`), and Signed Auto-Updater.
 
 ---
 
@@ -83,7 +83,7 @@ If you prefer wiring FORGE manually without `forge new`, add `forge-app` to your
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "0.9", features = ["plugins", "desktop-ui"] }
+forge = { package = "forge-app", version = "1.0", features = ["plugins", "desktop-ui"] }
 ```
 
 ---
