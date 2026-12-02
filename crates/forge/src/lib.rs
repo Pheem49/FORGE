@@ -16,6 +16,9 @@ pub mod window_state;
 pub use http;
 pub use tokio;
 
+/// SemVer version string of the `forge-app` runtime crate.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub use config::{
     AppConfig, AppMetaConfig, BundleConfig, CloseBehavior, Config, DevConfig, DisplayInfo,
     ExportedCommand, HttpConfig, LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig,

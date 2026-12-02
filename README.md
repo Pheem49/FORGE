@@ -83,7 +83,7 @@ If you prefer wiring FORGE manually without `forge new`, add `forge-app` to your
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "0.8", features = ["plugins", "desktop-ui"] }
+forge = { package = "forge-app", version = "0.9", features = ["plugins", "desktop-ui"] }
 ```
 
 ---
@@ -159,3 +159,4 @@ forge build --format all
 * [System Tray & Menus](docs/tray-and-menu.md) · [Single-Instance Lock](docs/single-instance.md) · [Window State](docs/window-state.md)
 * [Capability Permissions](docs/permissions.md) · [Cross-OS Bundling](docs/bundling.md) · [Cross-OS Verification, MSI & Universal](docs/cross-os-verification.md) · [Chromium (`cef`) Runtime](docs/cef.md)
 * [Typed TS Bindings](docs/typed-bindings.md) · [`forge doctor`](docs/doctor.md) · [Testing & Smoke Mode](docs/testing.md) · [Releasing](docs/releasing.md)
+* [Security Threat Model](docs/security.md) · [Benchmarks](docs/benchmarks.md) · [Migration Guide (Tauri / Electron)](docs/migration-guide.md) · [1.0 Stability Policy](docs/stability-policy.md) · [FORGE Studio Showcase](examples/forge-studio/)

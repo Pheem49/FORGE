@@ -30,6 +30,7 @@ pub mod codes {
 }
 
 /// Host lifecycle, startup, and configuration errors returned by [`crate::App::run`] and [`crate::App::headless`].
+#[non_exhaustive]
 #[derive(Debug)]
 pub enum Error {
     Config {
@@ -99,6 +100,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Semantic HTTP status category owned by [`ForgeError`], decoupling wire status codes from string matching.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ErrorKind {
     /// HTTP `400 Bad Request` — malformed input or invalid arguments.

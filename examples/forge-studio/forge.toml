@@ -1,0 +1,39 @@
+[app]
+name = "forge-studio"
+version = "0.9.0"
+description = "FORGE Studio — Local Notes & Streaming Assistant Reference App"
+identifier = "dev.forge.studio"
+assets = "ui"
+single_instance = true
+spa_fallback = true
+
+[window]
+title = "FORGE Studio"
+width = 1180
+height = 760
+resizable = true
+theme = "system"
+remember_state = true
+devtools = true
+
+[runtime]
+default = "webview"
+
+[logging]
+level = "info"
+to_stderr = true
+to_file = true
+crash_reports = true
+
+[permissions]
+mode = "enforce"
+allow = [
+  "studio.*",
+  "notes.*",
+  "assistant.*",
+  "store.*",
+  "log.*",
+  "window.*",
+  "screen.*",
+  "event.*",
+]

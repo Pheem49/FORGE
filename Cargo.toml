@@ -4,10 +4,11 @@ members = [
     "crates/forge",
     "crates/forge-cli",
     "examples/hello-forge",
+    "examples/forge-studio",
 ]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"

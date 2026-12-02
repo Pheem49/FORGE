@@ -1,0 +1,19 @@
+[package]
+name = "forge-studio"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+default = ["webview"]
+webview = ["forge/webview"]
+cef = ["forge/cef"]
+
+[dependencies]
+forge = { package = "forge-app", path = "../../crates/forge", default-features = false, features = ["dev-tools", "desktop-ui", "plugins"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

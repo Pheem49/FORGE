@@ -4,6 +4,22 @@ All notable features, architectural milestones, and developer tooling updates fo
 
 ---
 
+## v0.9.0 — "Release Candidate: Dogfooding, API Freeze & Production Trust" (2026-12-02)
+
+FORGE v0.9 is the **1.0 Release Candidate**, freezing the `1.0` public API contract, proving the full desktop stack in a real-world showcase application (`examples/forge-studio/`), publishing reproducible release benchmarks, and adding formal security, migration, and SemVer stability documentation.
+
+### Highlights
+- **1.0 Public API Freeze & SemVer Hardening**
+  - Marked extensible enums `forge::Error` and `forge::ErrorKind` as `#[non_exhaustive]`, exported `forge::VERSION`, and added `crates/forge/tests/v0_9_api_stability_e2e.rs` locking the frozen `1.0` public API contract.
+- **Real-World Dogfooding Showcase App (`examples/forge-studio/`)**
+  - Added `forge-studio` (Local Notes & Streaming Assistant Workbench) as a workspace member exercising `Channel<T>` streaming + cancel, `StorePlugin`, `LogPlugin`, Dark/Light Theme, Native Context Menu, Screen API, `App::on_exit`, `App::command_typed`, strict `[permissions]`, and an end-to-end headless test.
+- **Reproducible Benchmarks (`v0_9_benchmarks.rs` & `docs/benchmarks.md`)**
+  - Measured release-mode kernel performance under the full security gate: **0.68 ms** avg headless boot, **187,479 ops/sec** JSON IPC (`p50 = 3.4 µs`, `p99 = 6.3 µs`), **61,034 MiB/s** 1 MiB `RawBytes` bidirectional throughput, and **469,547 chunks/sec** `Channel<T>` streaming throughput.
+- **Production Trust Documentation**
+  - Published `docs/security.md` (Formal Threat Model), `docs/migration-guide.md` (Tauri v2 & Electron migration), `docs/benchmarks.md`, and `docs/stability-policy.md` (1.0 SemVer & Rust 1.92+ MSRV policy).
+
+---
+
 ## v0.8.0 — "3-OS Real Verification" (2026-12-02)
 
 FORGE v0.8 hardens cross-OS distribution and live runtime verification across Linux, Windows, and macOS: adding a WiX v4 Windows `.msi` bundler, macOS `--universal` fat binary (`lipo`) support, Linux Wayland/X11 CEF & `forge doctor` diagnostics, and a 4-job 3-OS live smoke test CI matrix (`Linux WebView`, `Linux Chromium CEF`, `Windows WebView2`, and `macOS WKWebView`).

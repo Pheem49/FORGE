@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FORGE Studio</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <header class="brand">
+          <strong>FORGE Studio</strong>
+          <button id="theme-btn" type="button">Toggle Theme</button>
+        </header>
+        <div class="meta" id="studio-meta">Loading runtime...</div>
+        <button id="new-note-btn" type="button">+ New Note</button>
+        <ul id="note-list"></ul>
+      </aside>
+      <main class="workspace">
+        <div class="editor-bar">
+          <input id="note-title" placeholder="Note title..." />
+          <button id="save-btn" type="button">Save</button>
+        </div>
+        <textarea id="note-body" placeholder="Write Markdown notes here..."></textarea>
+        <section class="stream-panel">
+          <div class="stream-controls">
+            <input id="prompt-input" placeholder="Stream prompt tokens via Channel<T>..." value="Write once choose your runtime ship anywhere" />
+            <button id="stream-btn" type="button">Stream</button>
+            <button id="cancel-btn" type="button" disabled>Cancel</button>
+          </div>
+          <pre id="stream-out"></pre>
+        </section>
+      </main>
+    </div>
+    <script src="/main.js"></script>
+  </body>
+</html>
