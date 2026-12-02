@@ -423,6 +423,19 @@ cef::wrap_app! {
             #[cfg(target_os = "linux")]
             if let Some(cmd) = command_line {
                 cmd.append_switch(Some(&CefString::from("disable-gpu-sandbox")));
+                let ozone_val = std::env::var("FORGE_CEF_OZONE_PLATFORM")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "auto".to_string());
+                cmd.append_switch_with_value(
+                    Some(&CefString::from("ozone-platform-hint")),
+                    Some(&CefString::from(ozone_val.as_str())),
+                );
+                if std::env::var("FORGE_SMOKE_TEST").ok().as_deref() == Some("1") {
+                    cmd.append_switch(Some(&CefString::from("no-sandbox")));
+                    cmd.append_switch(Some(&CefString::from("disable-gpu")));
+                    cmd.append_switch(Some(&CefString::from("disable-dev-shm-usage")));
+                }
             }
             #[cfg(not(target_os = "linux"))]
             let _ = command_line;

@@ -236,8 +236,39 @@ pub fn run_doctor<R: ProcessRunner>(opts: &DoctorOptions, runner: &R) -> DoctorR
         "Install Node.js 20+ from https://nodejs.org",
     );
 
-    // 5. OS Packaging Tools
+    // 5. OS Packaging & Signing Tools
     if cfg!(target_os = "linux") {
+        let session_type = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+        let has_wayland = std::env::var("WAYLAND_DISPLAY")
+            .ok()
+            .is_some_and(|s| !s.trim().is_empty())
+            || session_type.eq_ignore_ascii_case("wayland");
+        let has_x11 = std::env::var("DISPLAY")
+            .ok()
+            .is_some_and(|s| !s.trim().is_empty())
+            || session_type.eq_ignore_ascii_case("x11");
+        let (session_detail, session_hint) = if has_wayland {
+            (
+                "Wayland session detected".to_string(),
+                Some(
+                    "If WebKitGTK shows blank/flickering frames on GPU drivers, set WEBKIT_DISABLE_DMABUF_RENDERER=1; CEF uses --ozone-platform-hint=auto"
+                        .to_string(),
+                ),
+            )
+        } else if has_x11 {
+            ("X11 display session detected".to_string(), None)
+        } else {
+            (
+                "Headless (no DISPLAY / WAYLAND_DISPLAY)".to_string(),
+                Some("Use `xvfb-run -a` for live window smoke tests on headless CI".to_string()),
+            )
+        };
+        checks.push(DoctorCheck {
+            name: "Linux display session".to_string(),
+            status: CheckStatus::Ok,
+            detail: session_detail,
+            hint: session_hint,
+        });
         push_tool_check(
             &mut checks,
             runner,
@@ -275,6 +306,24 @@ pub fn run_doctor<R: ProcessRunner>(opts: &DoctorOptions, runner: &R) -> DoctorR
             "NSIS Windows installer compiler",
             "winget install NSIS.NSIS",
         );
+        push_tool_check(
+            &mut checks,
+            runner,
+            "wix",
+            &["--version"],
+            false,
+            "WiX v4 Windows .msi packager",
+            "dotnet tool install --global wix",
+        );
+        push_tool_check(
+            &mut checks,
+            runner,
+            "signtool",
+            &["/?"],
+            false,
+            "Windows Authenticode signer",
+            "Included with Windows 10/11 SDK",
+        );
     } else if cfg!(target_os = "macos") {
         push_tool_check(
             &mut checks,
@@ -284,6 +333,33 @@ pub fn run_doctor<R: ProcessRunner>(opts: &DoctorOptions, runner: &R) -> DoctorR
             false,
             "macOS .dmg disk image builder",
             "Included with macOS Command Line Tools",
+        );
+        push_tool_check(
+            &mut checks,
+            runner,
+            "lipo",
+            &["-info"],
+            false,
+            "macOS universal binary tool",
+            "xcode-select --install",
+        );
+        push_tool_check(
+            &mut checks,
+            runner,
+            "codesign",
+            &["--version"],
+            false,
+            "Apple code signing tool",
+            "xcode-select --install",
+        );
+        push_tool_check(
+            &mut checks,
+            runner,
+            "xcrun",
+            &["--version"],
+            false,
+            "Apple notarization tool (notarytool)",
+            "xcode-select --install",
         );
     }
 

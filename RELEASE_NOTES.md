@@ -4,6 +4,23 @@ All notable features, architectural milestones, and developer tooling updates fo
 
 ---
 
+## v0.8.0 — "3-OS Real Verification" (2026-12-02)
+
+FORGE v0.8 hardens cross-OS distribution and live runtime verification across Linux, Windows, and macOS: adding a WiX v4 Windows `.msi` bundler, macOS `--universal` fat binary (`lipo`) support, Linux Wayland/X11 CEF & `forge doctor` diagnostics, and a 4-job 3-OS live smoke test CI matrix (`Linux WebView`, `Linux Chromium CEF`, `Windows WebView2`, and `macOS WKWebView`).
+
+### Highlights
+- **Windows Enterprise MSI Bundler (`forge build --format msi`)**
+  - Added `MsiTarget` (`bundle/windows/msi.rs`) using WiX Toolset v4 (`wix build`) with deterministic RFC 4122 UUIDv5-shaped `UpgradeCode` derived from `[app].identifier`, SemVer normalization, Start Menu & Desktop shortcuts, custom URI scheme registry keys (`HKCU\Software\Classes\<scheme>`), CEF companion file inclusion, optional `signtool` Authenticode signing, and `SHA256SUMS`.
+- **macOS Universal Binary Pipeline (`forge build --universal`)**
+  - Added `--universal` to `forge build`, compiling both `aarch64-apple-darwin` and `x86_64-apple-darwin` targets and merging them via `lipo -create` before staging `.app`, `.dmg`, inside-out `codesign`, notarization, and `SHA256SUMS`.
+- **Linux Wayland / X11 Hardening & Enhanced `forge doctor`**
+  - Updated `CefHost` on Linux to pass `--ozone-platform-hint=auto` (overridable via `FORGE_CEF_OZONE_PLATFORM`) and CI-safe `--no-sandbox --disable-gpu --disable-dev-shm-usage` under `FORGE_SMOKE_TEST=1`.
+  - Upgraded `forge doctor` to detect Linux `Wayland` / `X11` / `Headless` sessions with actionable hints and check `wix`, `signtool`, `lipo`, `codesign`, and `xcrun`.
+- **3-OS Live Smoke Test Matrix in CI (`.github/workflows/ci.yml`)**
+  - Expanded live `FORGE_SMOKE_TEST=1` verification to `smoke-linux` (WebKitGTK), `smoke-linux-cef` (real Chromium 156 with `~/.cache/forge/cef` caching), `smoke-windows-webview` (WebView2), and `smoke-macos-webview` (WKWebView).
+
+---
+
 ## v0.7.0 — "Desktop Polish" (2026-12-02)
 
 FORGE v0.7 delivers six core desktop UX and utility capabilities—Dark/Light theme detection & override, native context menus across WebView and CEF Views, Screen/Display API, atomic KV Store (`StorePlugin`), cross-OS Launch-at-Login (`AutostartPlugin`), and allow-listed Rust HTTP client (`HttpPlugin`)—with zero new external Cargo dependencies.

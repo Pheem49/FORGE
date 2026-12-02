@@ -60,6 +60,7 @@ fn main() -> ExitCode {
             updater_key,
             updater_base_url,
             release_notes,
+            universal,
         } => {
             let provisioner = CachedCefProvisioner::default();
             let runner = OsProcessRunner;
@@ -79,6 +80,7 @@ fn main() -> ExitCode {
                     runtime_override: runtime,
                     format,
                     out_dir,
+                    universal,
                 },
                 &signing,
                 &provisioner,
@@ -92,6 +94,7 @@ fn main() -> ExitCode {
                     ("Debian pkg:", &artifacts.deb_path),
                     ("AppImage:  ", &artifacts.appimage_path),
                     ("NSIS setup:", &artifacts.nsis_path),
+                    ("MSI setup: ", &artifacts.msi_path),
                     ("Zip:       ", &artifacts.zip_path),
                     ("macOS .app:", &artifacts.macos_app_path),
                     ("macOS .dmg:", &artifacts.dmg_path),

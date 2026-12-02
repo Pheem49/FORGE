@@ -25,7 +25,7 @@ use self::sign::{
 };
 use self::staged::{StagedApp, copy_dir_all, create_dir_all, set_executable};
 use self::target::BundleTarget;
-use self::windows::{nsis::NsisTarget, zip::ZipTarget};
+use self::windows::{msi::MsiTarget, nsis::NsisTarget, zip::ZipTarget};
 use crate::cef_provisioner::CefProvisioner;
 use crate::dev::{
     CommandSpec, PartialCargoToml, ProcessRunner, inject_library_search_path, load_manifest,
@@ -39,6 +39,7 @@ pub struct BuildOptions {
     pub runtime_override: Option<RuntimeChoice>,
     pub format: BundleFormat,
     pub out_dir: Option<PathBuf>,
+    pub universal: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +51,7 @@ pub struct BuildArtifacts {
     pub deb_path: Option<PathBuf>,
     pub appimage_path: Option<PathBuf>,
     pub nsis_path: Option<PathBuf>,
+    pub msi_path: Option<PathBuf>,
     pub zip_path: Option<PathBuf>,
     pub macos_app_path: Option<PathBuf>,
     pub dmg_path: Option<PathBuf>,
@@ -92,8 +94,21 @@ where
     let cargo_meta = parse_cargo_toml(&cargo_toml_path)?;
     let bin_name = infer_binary_name(&cargo_meta, &parsed.app.name);
 
-    // Fail fast before compiling if an explicit host-incompatible format was requested.
+    // Fail fast before compiling if an explicit host-incompatible format or `--universal` combo was requested.
     validate_requested_format_on_host(opts.format, runner)?;
+    if opts.universal {
+        if !cfg!(target_os = "macos") {
+            return Err(CliError::InvalidArgument(
+                "`--universal` macOS fat binary builds can only run on macOS hosts".into(),
+            ));
+        }
+        if active_runtime == RuntimeChoice::Cef {
+            return Err(CliError::Manifest {
+                path: manifest_file,
+                message: "`--universal` is supported only for `--runtime webview`; for `--runtime cef`, build per-architecture (`aarch64` / `x86_64`) bundles because Chromium Embedded Framework is architecture-specific".into(),
+            });
+        }
+    }
 
     // 1. Optional frontend build step (`npm run build`)
     if let Some(build_cmd) = parsed
@@ -140,8 +155,6 @@ where
 
     // 4. Build release executable with embedded UI archive & manifest
     let feature_args = resolve_cargo_feature_args(&cargo_toml_path, active_runtime)?;
-    let mut args = vec!["build".to_string(), "--release".to_string()];
-    args.extend(feature_args);
 
     let mut env = BTreeMap::new();
     env.insert(
@@ -167,24 +180,37 @@ where
         None
     };
 
-    let build_spec = CommandSpec {
-        program: "cargo".to_string(),
-        args,
-        current_dir: project_root.clone(),
-        env,
-    };
-    let code = runner.run(&build_spec)?;
-    if code != 0 {
-        return Err(CliError::ProcessFailed {
-            command: format!("cargo {}", build_spec.args.join(" ")),
-            code,
-        });
-    }
-
     let exe_suffix = std::env::consts::EXE_SUFFIX;
-    let built_bin = cargo_target_dir
-        .join("release")
-        .join(format!("{bin_name}{exe_suffix}"));
+    let built_bin = if opts.universal {
+        build_universal_macos_binary(
+            &project_root,
+            &cargo_target_dir,
+            &forge_staging,
+            &bin_name,
+            &feature_args,
+            &env,
+            runner,
+        )?
+    } else {
+        let mut args = vec!["build".to_string(), "--release".to_string()];
+        args.extend(feature_args);
+        let build_spec = CommandSpec {
+            program: "cargo".to_string(),
+            args,
+            current_dir: project_root.clone(),
+            env,
+        };
+        let code = runner.run(&build_spec)?;
+        if code != 0 {
+            return Err(CliError::ProcessFailed {
+                command: format!("cargo {}", build_spec.args.join(" ")),
+                code,
+            });
+        }
+        cargo_target_dir
+            .join("release")
+            .join(format!("{bin_name}{exe_suffix}"))
+    };
     if !built_bin.is_file() {
         return Err(CliError::Io {
             path: built_bin,
@@ -241,6 +267,7 @@ where
         deb_path: None,
         appimage_path: None,
         nsis_path: None,
+        msi_path: None,
         zip_path: None,
         macos_app_path: None,
         dmg_path: None,
@@ -275,6 +302,12 @@ where
         hashable_files.push(p.clone());
         artifacts.nsis_path = Some(p);
     }
+    if should_run_target(&MsiTarget, opts.format, BundleFormat::Msi, runner) {
+        let p = MsiTarget.package(&staged, runner, &dist_root)?;
+        let _ = sign_windows_executable(runner, &staged, signing, &p)?;
+        hashable_files.push(p.clone());
+        artifacts.msi_path = Some(p);
+    }
     if should_run_target(&ZipTarget, opts.format, BundleFormat::Zip, runner) {
         let p = ZipTarget.package(&staged, runner, &dist_root)?;
         hashable_files.push(p.clone());
@@ -300,6 +333,7 @@ where
         &[
             artifacts.appimage_path.clone(),
             artifacts.nsis_path.clone(),
+            artifacts.msi_path.clone(),
             artifacts.dmg_path.clone(),
             artifacts.tarball_path.clone(),
             artifacts.zip_path.clone(),
@@ -318,12 +352,95 @@ fn validate_requested_format_on_host(
     format: BundleFormat,
     runner: &dyn ProcessRunner,
 ) -> Result<()> {
+    validate_requested_format_on_host_inner(format, runner)
+}
+
+/// Compiles `aarch64-apple-darwin` and `x86_64-apple-darwin` release binaries and merges them into
+/// a single macOS universal Mach-O binary via `lipo -create`.
+pub fn build_universal_macos_binary<R: ProcessRunner>(
+    project_root: &Path,
+    cargo_target_dir: &Path,
+    staging_dir: &Path,
+    bin_name: &str,
+    feature_args: &[String],
+    env: &BTreeMap<String, String>,
+    runner: &R,
+) -> Result<PathBuf> {
+    if !runner.has_tool("lipo") {
+        return Err(CliError::InvalidArgument(
+            "`lipo` is not installed on this system; install Xcode Command Line Tools (`xcode-select --install`) for `--universal` builds".into(),
+        ));
+    }
+
+    let targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
+    let mut built_paths = Vec::with_capacity(2);
+
+    for target in targets {
+        let mut args = vec![
+            "build".to_string(),
+            "--release".to_string(),
+            "--target".to_string(),
+            target.to_string(),
+        ];
+        args.extend(feature_args.iter().cloned());
+
+        let spec = CommandSpec {
+            program: "cargo".to_string(),
+            args,
+            current_dir: project_root.to_path_buf(),
+            env: env.clone(),
+        };
+        let code = runner.run(&spec)?;
+        if code != 0 {
+            return Err(CliError::ProcessFailed {
+                command: format!("cargo {}", spec.args.join(" ")),
+                code,
+            });
+        }
+        let bin = cargo_target_dir.join(target).join("release").join(bin_name);
+        if !bin.is_file() {
+            return Err(CliError::Io {
+                path: bin,
+                message: format!("expected compiled binary for target '{target}' was not found"),
+            });
+        }
+        built_paths.push(bin);
+    }
+
+    let out_universal = staging_dir.join(format!("{bin_name}-universal"));
+    let lipo_spec = CommandSpec {
+        program: "lipo".to_string(),
+        args: vec![
+            "-create".to_string(),
+            built_paths[0].to_string_lossy().into_owned(),
+            built_paths[1].to_string_lossy().into_owned(),
+            "-output".to_string(),
+            out_universal.to_string_lossy().into_owned(),
+        ],
+        current_dir: project_root.to_path_buf(),
+        env: BTreeMap::new(),
+    };
+    let code = runner.run(&lipo_spec)?;
+    if code != 0 {
+        return Err(CliError::ProcessFailed {
+            command: format!("lipo {}", lipo_spec.args.join(" ")),
+            code,
+        });
+    }
+    Ok(out_universal)
+}
+
+fn validate_requested_format_on_host_inner(
+    format: BundleFormat,
+    runner: &dyn ProcessRunner,
+) -> Result<()> {
     let target: Option<&dyn BundleTarget> = match format {
         BundleFormat::All | BundleFormat::Bin => None,
         BundleFormat::Tarball => Some(&TarballTarget),
         BundleFormat::Deb => Some(&DebTarget),
         BundleFormat::Appimage => Some(&AppImageTarget),
         BundleFormat::Nsis => Some(&NsisTarget),
+        BundleFormat::Msi => Some(&MsiTarget),
         BundleFormat::Zip => Some(&ZipTarget),
         BundleFormat::App => Some(&MacAppTarget),
         BundleFormat::Dmg => Some(&DmgTarget),

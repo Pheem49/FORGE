@@ -47,7 +47,7 @@ jobs:
         run: cargo check -p forge-app --features webview,cef,cef/dox,plugins,dev-tools,desktop-ui
 
   smoke-linux:
-    name: Live Window Smoke Test (Linux Xvfb)
+    name: Live Window Smoke Test (Linux WebView Xvfb)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +80,72 @@ jobs:
         run: |
           ./target/debug/forge build --manifest-path examples/hello-forge/forge.toml --runtime webview --format tarball --out-dir /tmp/ci-dist
           FORGE_SMOKE_TEST=1 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" /tmp/ci-dist/hello-forge/hello-forge
+
+  smoke-linux-cef:
+    name: Live Window Smoke Test (Linux Chromium CEF Xvfb)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/forge/cef
+          key: forge-cef-linux-156.7.0-${{ runner.arch }}
+      - name: Install Linux CEF & Xvfb dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            libnss3 \
+            libatk1.0-0 \
+            libatk-bridge2.0-0 \
+            libcups2 \
+            libdrm2 \
+            libxkbcommon0 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxfixes3 \
+            libxrandr2 \
+            libgbm1 \
+            libasound2t64 \
+            patchelf \
+            xvfb \
+            dbus-x11
+      - name: Build forge-app-cli
+        run: cargo build -p forge-app-cli
+      - name: Launch real Chromium 156 CEF window and verify IPC round-trip
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: FORGE_SMOKE_TEST=1 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" ./target/debug/forge dev --manifest-path examples/hello-forge/forge.toml --runtime cef
+
+  smoke-windows-webview:
+    name: Live Window Smoke Test (Windows WebView2)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build hello-forge & forge-app-cli
+        run: cargo build -p forge-app-cli -p hello-forge
+      - name: Launch real WebView2 window and verify IPC round-trip
+        shell: pwsh
+        run: |
+          $env:FORGE_SMOKE_TEST = "1"
+          ./target/debug/forge.exe dev --manifest-path examples/hello-forge/forge.toml --runtime webview
+
+  smoke-macos-webview:
+    name: Live Window Smoke Test (macOS WKWebView)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build hello-forge & forge-app-cli
+        run: cargo build -p forge-app-cli -p hello-forge
+      - name: Launch real WKWebView window and verify IPC round-trip
+        run: FORGE_SMOKE_TEST=1 ./target/debug/forge dev --manifest-path examples/hello-forge/forge.toml --runtime webview
 
   templates:
     name: Template Verification (${{ matrix.template }})

@@ -99,6 +99,8 @@ pub enum BundleFormat {
     Appimage,
     /// Produce Windows NSIS `.exe` installer via `makensis` (Windows)
     Nsis,
+    /// Produce Windows MSI installer via WiX Toolset v4 `wix` (Windows)
+    Msi,
     /// Produce portable `.zip` archive (Windows / cross-OS)
     Zip,
     /// Produce macOS `<App>.app` bundle (macOS)
@@ -180,6 +182,10 @@ pub enum Commands {
         /// Release notes string embedded into `dist/latest.json`
         #[arg(long)]
         release_notes: Option<String>,
+
+        /// Build a macOS universal fat binary (`aarch64-apple-darwin` + `x86_64-apple-darwin` via `lipo`)
+        #[arg(long)]
+        universal: bool,
     },
     /// Generate Ed25519 update keypairs and sign release artifacts (`forge signer keygen` / `sign`)
     Signer {

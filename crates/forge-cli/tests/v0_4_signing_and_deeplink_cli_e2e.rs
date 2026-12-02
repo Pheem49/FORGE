@@ -180,6 +180,7 @@ fn keygen_and_build_signed_emit_verifiable_ed25519_latest_json() {
             runtime_override: None,
             format: BundleFormat::Tarball,
             out_dir: None,
+            universal: false,
         },
         &SigningOptions {
             updater_key_path: Some(key_path),

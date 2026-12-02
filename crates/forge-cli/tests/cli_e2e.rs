@@ -202,6 +202,7 @@ fn builds_embedded_release_bundles_tarball_and_deb_packages() {
             runtime_override: Some(RuntimeChoice::Cef),
             format: BundleFormat::All,
             out_dir: None,
+            universal: false,
         },
         &provisioner,
         &runner,
@@ -363,6 +364,7 @@ fn bundler_targets_invoke_exact_tools_and_write_checksums_and_icons() {
         runtime_override: None,
         format,
         out_dir: None,
+        universal: false,
     };
 
     #[cfg(target_os = "linux")]
