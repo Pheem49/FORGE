@@ -172,7 +172,19 @@ fn universal_macos_binary_builds_both_arches_and_merges_via_lipo() {
 fn doctor_reports_linux_session_and_packaging_tools() {
     let runner = MockRunner {
         calls: RefCell::new(Vec::new()),
-        available_tools: vec!["rustc", "cargo", "pkg-config", "dpkg-deb", "patchelf"],
+        available_tools: vec![
+            "rustc",
+            "cargo",
+            "pkg-config",
+            "dpkg-deb",
+            "patchelf",
+            "reg",
+            "wix",
+            "signtool",
+            "lipo",
+            "codesign",
+            "xcrun",
+        ],
         create_cargo_bins: false,
     };
     let report = run_doctor(
