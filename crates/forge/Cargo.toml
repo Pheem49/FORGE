@@ -32,6 +32,9 @@ plugin-shortcut = ["dep:global-hotkey"]
 plugin-vault = ["dep:keyring"]
 plugin-shell = []
 plugin-log = ["dep:dirs"]
+plugin-store = ["dep:dirs"]
+plugin-autostart = ["dep:dirs"]
+plugin-http = ["dep:ureq"]
 plugin-updater = [
     "dep:base64",
     "dep:dirs",
@@ -51,6 +54,9 @@ plugins = [
     "plugin-vault",
     "plugin-shell",
     "plugin-log",
+    "plugin-store",
+    "plugin-autostart",
+    "plugin-http",
     "plugin-updater",
 ]
 

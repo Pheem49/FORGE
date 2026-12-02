@@ -4,6 +4,26 @@ All notable features, architectural milestones, and developer tooling updates fo
 
 ---
 
+## v0.7.0 — "Desktop Polish" (2026-12-02)
+
+FORGE v0.7 delivers six core desktop UX and utility capabilities—Dark/Light theme detection & override, native context menus across WebView and CEF Views, Screen/Display API, atomic KV Store (`StorePlugin`), cross-OS Launch-at-Login (`AutostartPlugin`), and allow-listed Rust HTTP client (`HttpPlugin`)—with zero new external Cargo dependencies.
+
+### Highlights
+- **Dark / Light Theme (`window.theme`, `window.set_theme`, `window:theme-changed`)**
+  - Added `Theme` (`Light | Dark`), `ThemePreference` (`System | Light | Dark`), and `[window].theme` in `forge.toml`, wired into `tao::event::WindowEvent::ThemeChanged` on `webview`, `WindowOp::SetTheme` across both `webview` and `cef`, `window.forge.window.{theme, setTheme}` in JS, and `HeadlessApp::simulate_theme_changed`.
+- **Native Context Menus (`window.show_context_menu`, `context-menu:click`)**
+  - Added imperative native popup menus reusing `MenuItemConfig` (`muda::ContextMenu` on Linux/Windows/macOS under `WebViewHost`, and CEF Views `Window::show_menu` + `ForgeMenuModelDelegate` under `CefHost`), with built-in `forge.*` action support and `HeadlessApp::{last_context_menu, click_context_menu}`.
+- **Screen / Display API (`screen.displays`, `screen.primary`)**
+  - Added `DisplayInfo` (`name`, `x`, `y`, `width`, `height`, `scale_factor`, `is_primary`), `AppHandle::{displays, primary_display}`, `window.forge.screen.{displays, primary}`, `ForgeScreenBridge` in `forge bindings`, and `HeadlessApp::set_displays`.
+- **KV Store (`StorePlugin` — `plugin-store`)**
+  - Added atomic, symlink-safe JSON key-value persistence (`Sandbox` + `store.json.tmp` → `rename`, auto-flushed on `on_exit`) behind `StoreBackend` (`FileStoreBackend` + `MemoryStoreBackend`), `State<AppStore>`, and `store.{get, set, delete, has, keys, clear}`.
+- **Launch-at-Login (`AutostartPlugin` — `plugin-autostart`)**
+  - Added cross-OS autostart (`autostart.{is_enabled, enable, disable}`) behind `AutostartBackend` (`OsAutostartBackend` for Linux XDG `.desktop`, macOS `LaunchAgents` `.plist`, and Windows `HKCU\...\Run`, plus `MemoryAutostartBackend`).
+- **Allow-Listed HTTP Client (`HttpPlugin` — `plugin-http`)**
+  - Added CORS-free Rust HTTP requests (`http.request` + binary `http.request_bytes`) behind `HttpTransport` (`UreqHttpTransport` + `MemoryHttpTransport`), strictly enforcing `[http].allow_origins` (exact & wildcard subdomains), HTTPS-by-default, manual redirect SSRF re-validation, timeouts, and response size caps.
+
+---
+
 ## v0.6.0 — "Production Core" (2026-12-02)
 
 FORGE v0.6 closes the core production runtime gaps for shipping real desktop applications: SPA history fallback and RFC 9110 HTTP `Range` (`206` / `416`) static asset serving, zero-macro streaming IPC (`Channel<T>`) with `ShellPlugin` live streaming, deterministic LIFO graceful shutdown (`App::on_exit` / `ShutdownContext`), and built-in rolling-file logging & crash reporting (`LogPlugin`).

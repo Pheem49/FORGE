@@ -2,9 +2,28 @@ use crate::config::{MenuConfig, MenuItemConfig, TrayConfig};
 use crate::error::{Error, Result};
 
 pub(crate) const TRAY_ID_PREFIX: &str = "__tray__:";
+pub(crate) const CONTEXT_ID_PREFIX: &str = "__ctx__:";
 
 pub(crate) fn strip_tray_prefix(raw_id: &str) -> Option<&str> {
     raw_id.strip_prefix(TRAY_ID_PREFIX)
+}
+
+#[cfg(feature = "webview")]
+pub(crate) fn strip_context_prefix(raw_id: &str) -> Option<&str> {
+    raw_id.strip_prefix(CONTEXT_ID_PREFIX)
+}
+
+#[cfg(feature = "webview")]
+pub(crate) fn build_muda_context_menu(items: &[MenuItemConfig]) -> muda::Menu {
+    let menu = muda::Menu::new();
+    for item in items {
+        if item.separator {
+            let _ = menu.append(&muda::PredefinedMenuItem::separator());
+        } else {
+            let _ = menu.append(&build_muda_menu_item(item, CONTEXT_ID_PREFIX));
+        }
+    }
+    menu
 }
 
 pub(crate) fn build_muda_menu(cfg: &MenuConfig) -> muda::Menu {

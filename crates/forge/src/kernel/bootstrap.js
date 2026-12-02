@@ -249,12 +249,25 @@
     setAlwaysOnTop: (always_on_top = true) => invoke("window.set_always_on_top", { always_on_top }),
     setOnClose: (on_close) => invoke("window.set_on_close", { on_close }),
     setTitle: (title) => invoke("window.set_title", { title }),
+    theme: () => invoke("window.theme"),
+    setTheme: (theme) => invoke("window.set_theme", { theme: theme === undefined ? null : theme }),
+    showContextMenu: (items, pos) =>
+      invoke("window.show_context_menu", {
+        items,
+        x: pos && typeof pos.x === "number" ? pos.x : undefined,
+        y: pos && typeof pos.y === "number" ? pos.y : undefined
+      }),
     show: () => invoke("window.show"),
     hide: () => invoke("window.hide"),
     focus: () => invoke("window.focus"),
     startDragging: () => invoke("window.start_dragging"),
     create: (opts) => invoke("window.create", opts),
     list: () => invoke("window.list")
+  });
+
+  const screenApi = Object.freeze({
+    displays: () => invoke("screen.displays"),
+    primary: () => invoke("screen.primary")
   });
 
   function installUnifiedDragRegions() {
@@ -318,6 +331,7 @@
     value: Object.freeze({
       runtime: RUNTIME,
       window: windowApi,
+      screen: screenApi,
       invoke,
       invokeBytes,
       stream,

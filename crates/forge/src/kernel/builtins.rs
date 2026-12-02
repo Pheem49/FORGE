@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::config::{AppConfig, CloseBehavior, RuntimeKind};
+use crate::config::{AppConfig, CloseBehavior, DisplayInfo, MenuItemConfig, RuntimeKind, Theme};
 use crate::error::ForgeError;
 use crate::handler::{ErasedCommand, TypedCommandEntry, TypedCommandHandler};
 use crate::impl_forge_schema;
@@ -105,6 +105,31 @@ impl_forge_schema!(struct CreateWindowReq {
     on_close?: CloseBehavior,
 });
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct SetThemeReq {
+    theme: Option<Theme>,
+}
+
+impl_forge_schema!(struct SetThemeReq {
+    theme?: Theme,
+});
+
+#[derive(Debug, Deserialize)]
+struct ShowContextMenuReq {
+    items: Vec<MenuItemConfig>,
+    #[serde(default)]
+    x: Option<i32>,
+    #[serde(default)]
+    y: Option<i32>,
+}
+
+impl_forge_schema!(struct ShowContextMenuReq {
+    items: Vec<MenuItemConfig>,
+    x?: i32,
+    y?: i32,
+});
+
 #[derive(Debug, Deserialize)]
 struct EmitAllReq {
     event: String,
@@ -144,12 +169,21 @@ pub(crate) fn insert_builtin_commands(map: &mut HashMap<&'static str, Arc<dyn Er
     );
     register_default(map, "window.set_on_close", builtin_window_set_on_close);
     register_default(map, "window.set_title", builtin_window_set_title);
+    register_default(map, "window.theme", builtin_window_theme);
+    register_default(map, "window.set_theme", builtin_window_set_theme);
+    register_default(
+        map,
+        "window.show_context_menu",
+        builtin_window_show_context_menu,
+    );
     register_default(map, "window.show", builtin_window_show);
     register_default(map, "window.hide", builtin_window_hide);
     register_default(map, "window.focus", builtin_window_focus);
     register_default(map, "window.start_dragging", builtin_window_drag);
     register_default(map, "window.create", builtin_window_create);
     register_default(map, "window.list", builtin_window_list);
+    register_default(map, "screen.displays", builtin_screen_displays);
+    register_default(map, "screen.primary", builtin_screen_primary);
     register_default(map, "event.emit_all", builtin_event_emit_all);
     register_default(map, "event.emit_to", builtin_event_emit_to);
 }
@@ -226,6 +260,32 @@ async fn builtin_window_fullscreen(
 async fn builtin_window_set_title(win: WindowHandle, req: SetTitleReq) -> Result<(), Infallible> {
     win.set_title(req.title);
     Ok(())
+}
+
+async fn builtin_window_theme(win: WindowHandle) -> Result<Theme, Infallible> {
+    Ok(win.theme())
+}
+
+async fn builtin_window_set_theme(win: WindowHandle, req: SetThemeReq) -> Result<(), Infallible> {
+    win.set_theme(req.theme);
+    Ok(())
+}
+
+async fn builtin_window_show_context_menu(
+    win: WindowHandle,
+    req: ShowContextMenuReq,
+) -> Result<(), Infallible> {
+    let pos = req.x.zip(req.y);
+    win.show_context_menu(req.items, pos);
+    Ok(())
+}
+
+async fn builtin_screen_displays(app: AppHandle) -> Result<Vec<DisplayInfo>, Infallible> {
+    Ok(app.displays())
+}
+
+async fn builtin_screen_primary(app: AppHandle) -> Result<Option<DisplayInfo>, Infallible> {
+    Ok(app.primary_display())
 }
 
 async fn builtin_window_show(win: WindowHandle) -> Result<(), Infallible> {

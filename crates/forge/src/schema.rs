@@ -4,7 +4,9 @@ use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use crate::handler::RawBytes;
-use crate::manifest::{CloseBehavior, LogLevel, NamedTsType};
+use crate::manifest::{
+    CloseBehavior, DisplayInfo, LogLevel, MenuItemConfig, NamedTsType, Theme, ThemePreference,
+};
 
 /// Zero-macro TypeScript schema reflection trait used by [`crate::App::command_typed`] and `forge bindings`.
 pub trait TsSchema {
@@ -108,6 +110,42 @@ impl TsSchema for CloseBehavior {
 impl TsSchema for LogLevel {
     fn ts_type() -> String {
         "\"trace\" | \"debug\" | \"info\" | \"warn\" | \"error\"".to_string()
+    }
+}
+
+impl TsSchema for Theme {
+    fn ts_type() -> String {
+        "\"light\" | \"dark\"".to_string()
+    }
+}
+
+impl TsSchema for ThemePreference {
+    fn ts_type() -> String {
+        "\"system\" | \"light\" | \"dark\"".to_string()
+    }
+}
+
+impl TsSchema for DisplayInfo {
+    fn ts_type() -> String {
+        "DisplayInfo".to_string()
+    }
+
+    fn register_defs(defs: &mut BTreeMap<String, String>) {
+        defs.entry("DisplayInfo".to_string()).or_insert_with(|| {
+            "export interface DisplayInfo {\n  name?: string | null;\n  x: number;\n  y: number;\n  width: number;\n  height: number;\n  scale_factor: number;\n  is_primary: boolean;\n}".to_string()
+        });
+    }
+}
+
+impl TsSchema for MenuItemConfig {
+    fn ts_type() -> String {
+        "MenuItemConfig".to_string()
+    }
+
+    fn register_defs(defs: &mut BTreeMap<String, String>) {
+        defs.entry("MenuItemConfig".to_string()).or_insert_with(|| {
+            "export interface MenuItemConfig {\n  id?: string | null;\n  label?: string | null;\n  accelerator?: string | null;\n  separator?: boolean;\n  enabled?: boolean;\n}".to_string()
+        });
     }
 }
 

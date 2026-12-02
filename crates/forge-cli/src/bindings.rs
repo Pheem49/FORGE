@@ -160,6 +160,17 @@ export interface ForgeError extends Error {{
 }}
 
 export type ForgeCloseBehavior = "close" | "hide" | "emit";
+export type ForgeTheme = "light" | "dark";
+
+export interface ForgeContextMenuPosition {{
+  x: number;
+  y: number;
+}}
+
+export interface ForgeScreenBridge {{
+  displays(): Promise<DisplayInfo[]>;
+  primary(): Promise<DisplayInfo | null>;
+}}
 
 export interface ForgeCreateWindowOptions {{
   label: string;
@@ -186,6 +197,9 @@ export interface ForgeWindowBridge {{
   setAlwaysOnTop(alwaysOnTop?: boolean): Promise<void>;
   setOnClose(onClose: ForgeCloseBehavior): Promise<void>;
   setTitle(title: string): Promise<void>;
+  theme(): Promise<ForgeTheme>;
+  setTheme(theme: ForgeTheme | null): Promise<void>;
+  showContextMenu(items: MenuItemConfig[], pos?: ForgeContextMenuPosition): Promise<void>;
   show(): Promise<void>;
   hide(): Promise<void>;
   focus(): Promise<void>;
@@ -196,11 +210,13 @@ export interface ForgeWindowBridge {{
 
 export interface ForgeEventTypes {{
   "window:close-requested": {{ label: string }};
+  "window:theme-changed": {{ label: string; theme: ForgeTheme }};
   "window:file-hover": {{ paths: string[] }};
   "window:file-hover-cancelled": null;
   "window:file-drop": {{ paths: string[] }};
   "menu:click": {{ id: string }};
   "tray:click": {{ id: string }};
+  "context-menu:click": {{ id: string }};
   "shortcut:triggered": {{ accelerator: string }};
   "deep-link:open": {{ urls: string[] }};
   "app:second-instance": {{ args: string[]; cwd: string }};
@@ -211,6 +227,7 @@ export interface ForgeEventTypes {{
 export interface ForgeBridge {{
   readonly runtime: "webview" | "cef";
   readonly window: ForgeWindowBridge;
+  readonly screen: ForgeScreenBridge;
   invoke<N extends ForgeCommandName>(
     command: N,
     ...args: N extends keyof ForgeCommandTypes

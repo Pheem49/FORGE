@@ -63,6 +63,48 @@ pub enum CloseBehavior {
     Emit,
 }
 
+/// Active OS or window appearance theme (`"light"` or `"dark"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+}
+
+/// Declarative window theme preference (`[window].theme`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePreference {
+    pub fn to_explicit_theme(self) -> Option<Theme> {
+        match self {
+            Self::System => None,
+            Self::Light => Some(Theme::Light),
+            Self::Dark => Some(Theme::Dark),
+        }
+    }
+}
+
+/// Connected physical display metadata returned by `screen.displays` / `screen.primary`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DisplayInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+    pub is_primary: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppMetaConfig {
@@ -118,6 +160,7 @@ pub struct WindowConfig {
     pub visible: bool,
     pub always_on_top: bool,
     pub on_close: CloseBehavior,
+    pub theme: ThemePreference,
     #[serde(default = "default_true")]
     pub devtools: bool,
     pub remember_state: bool,
@@ -141,6 +184,7 @@ impl Default for WindowConfig {
             visible: true,
             always_on_top: false,
             on_close: CloseBehavior::Close,
+            theme: ThemePreference::System,
             devtools: true,
             remember_state: false,
             create_on_startup: true,
@@ -491,6 +535,45 @@ pub fn canonical_update_signing_payload(
     .into_bytes()
 }
 
+fn default_http_timeout_ms() -> u64 {
+    30_000
+}
+
+fn default_http_max_response_bytes() -> usize {
+    10 * 1024 * 1024
+}
+
+fn default_http_max_redirects() -> usize {
+    5
+}
+
+/// Declarative origin allow-list and safety limits for `HttpPlugin` (`[http]` in `forge.toml`).
+/// Empty `allow_origins` denies all outbound requests by default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HttpConfig {
+    pub allow_origins: Vec<String>,
+    pub allow_http: bool,
+    #[serde(default = "default_http_timeout_ms")]
+    pub timeout_ms: u64,
+    #[serde(default = "default_http_max_response_bytes")]
+    pub max_response_bytes: usize,
+    #[serde(default = "default_http_max_redirects")]
+    pub max_redirects: usize,
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            allow_origins: Vec::new(),
+            allow_http: false,
+            timeout_ms: default_http_timeout_ms(),
+            max_response_bytes: default_http_max_response_bytes(),
+            max_redirects: default_http_max_redirects(),
+        }
+    }
+}
+
 /// Shared declarative `forge.toml` schema consumed by both the FORGE runtime and `forge-cli`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -507,6 +590,7 @@ pub struct Manifest {
     pub updater: UpdaterConfig,
     pub shell: ShellConfig,
     pub logging: LoggingConfig,
+    pub http: HttpConfig,
 }
 
 const RESERVED_SCHEMES: &[&str] = &[

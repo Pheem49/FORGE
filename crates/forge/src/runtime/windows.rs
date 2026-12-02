@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use crate::config::{CloseBehavior, Config, MenuConfig, RuntimeKind, TrayConfig, WindowConfig};
+use crate::config::{
+    CloseBehavior, Config, DisplayInfo, MenuConfig, MenuItemConfig, RuntimeKind, Theme,
+    ThemePreference, TrayConfig, WindowConfig,
+};
 use crate::error::{ForgeError, codes};
 use crate::single_instance::SecondInstancePayload;
 use crate::stream::StreamRegistry;
@@ -45,6 +48,7 @@ pub struct WindowOptions {
     pub visible: bool,
     pub always_on_top: bool,
     pub on_close: CloseBehavior,
+    pub theme: ThemePreference,
     pub devtools: bool,
     pub remember_state: bool,
 }
@@ -78,6 +82,7 @@ impl WindowOptions {
             visible: cfg.visible,
             always_on_top: cfg.always_on_top,
             on_close: cfg.on_close,
+            theme: cfg.theme,
             devtools: cfg.devtools,
             remember_state: cfg.remember_state,
         }
@@ -158,6 +163,7 @@ pub(crate) struct WindowSpec {
     pub visible: bool,
     pub always_on_top: bool,
     pub on_close: CloseBehavior,
+    pub theme: ThemePreference,
     pub maximized: bool,
     pub devtools: bool,
     pub remember_state: bool,
@@ -179,6 +185,7 @@ impl WindowSpec {
             visible: opts.visible,
             always_on_top: opts.always_on_top,
             on_close: opts.on_close,
+            theme: opts.theme,
             maximized: false,
             devtools: opts.devtools,
             remember_state: opts.remember_state,
@@ -201,17 +208,31 @@ impl WindowSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WindowOp {
     SetTitle(String),
-    SetSize { width: u32, height: u32 },
-    SetPosition { x: i32, y: i32 },
+    SetSize {
+        width: u32,
+        height: u32,
+    },
+    SetPosition {
+        x: i32,
+        y: i32,
+    },
     Minimize(bool),
     Maximize(bool),
     Fullscreen(bool),
     AlwaysOnTop(bool),
+    SetTheme(Option<Theme>),
+    ShowContextMenu {
+        items: Vec<MenuItemConfig>,
+        position: Option<(i32, i32)>,
+    },
     Show,
     Hide,
     Focus,
     Drag,
-    Emit { event: String, payload_json: String },
+    Emit {
+        event: String,
+        payload_json: String,
+    },
     Close,
     Destroy,
 }
@@ -261,6 +282,13 @@ pub(crate) enum HostEvent {
     TrayClicked {
         id: String,
     },
+    ContextMenuClicked {
+        id: String,
+    },
+    ThemeChanged {
+        label: String,
+        theme: Theme,
+    },
     ShortcutTriggered {
         accelerator: String,
     },
@@ -280,6 +308,8 @@ pub(crate) enum HostEvent {
     },
 }
 
+pub(crate) type ContextMenuSnapshot = (Vec<MenuItemConfig>, Option<(i32, i32)>);
+
 #[derive(Debug, Clone)]
 pub(crate) struct ObservedWindowState {
     pub spec: WindowSpec,
@@ -293,10 +323,12 @@ pub(crate) struct ObservedWindowState {
     pub fullscreen: bool,
     pub always_on_top: bool,
     pub on_close: CloseBehavior,
+    pub theme: Theme,
     pub force_closing: bool,
     pub early_events: VecDeque<(String, String)>,
     pub js_ready: bool,
     pub pending_drag_paths: Vec<std::path::PathBuf>,
+    pub last_context_menu: Option<ContextMenuSnapshot>,
 }
 
 impl ObservedWindowState {
@@ -308,6 +340,7 @@ impl ObservedWindowState {
         let maximized = spec.maximized;
         let always_on_top = spec.always_on_top;
         let on_close = spec.on_close;
+        let theme = spec.theme.to_explicit_theme().unwrap_or(Theme::Light);
         Self {
             spec,
             title,
@@ -320,10 +353,12 @@ impl ObservedWindowState {
             fullscreen: false,
             always_on_top,
             on_close,
+            theme,
             force_closing: false,
             early_events: VecDeque::new(),
             js_ready: false,
             pending_drag_paths: Vec::new(),
+            last_context_menu: None,
         }
     }
 
@@ -351,6 +386,7 @@ struct RegistryInner {
     second_instance_hooks: Vec<SecondInstanceHook>,
     urls_opened_hooks: Vec<UrlsOpenedHook>,
     shortcut_hooks: Vec<ShortcutHook>,
+    displays: Vec<DisplayInfo>,
 }
 
 /// Central in-process window and desktop UI coordinator shared by [`ForgeKernel`], [`AppHandle`],
@@ -425,6 +461,15 @@ impl WindowRegistry {
                 second_instance_hooks: Vec::new(),
                 urls_opened_hooks: Vec::new(),
                 shortcut_hooks: Vec::new(),
+                displays: vec![DisplayInfo {
+                    name: Some("Primary".to_string()),
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                    scale_factor: 1.0,
+                    is_primary: true,
+                }],
             }),
             tx,
             streams: Arc::new(StreamRegistry::new()),
@@ -560,6 +605,27 @@ impl WindowRegistry {
 
     pub(crate) fn streams(&self) -> Arc<StreamRegistry> {
         Arc::clone(&self.streams)
+    }
+
+    pub(crate) fn set_displays(&self, displays: Vec<DisplayInfo>) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.displays = displays;
+        }
+    }
+
+    pub(crate) fn displays(&self) -> Vec<DisplayInfo> {
+        self.inner
+            .lock()
+            .map(|g| g.displays.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn primary_display(&self) -> Option<DisplayInfo> {
+        let list = self.displays();
+        list.iter()
+            .find(|d| d.is_primary)
+            .cloned()
+            .or_else(|| list.into_iter().next())
     }
 
     pub(crate) fn quit(&self) {
@@ -796,6 +862,19 @@ impl WindowRegistry {
             }
             HostEvent::MenuClicked { id } => self.dispatch_action_id(&id, "menu:click"),
             HostEvent::TrayClicked { id } => self.dispatch_action_id(&id, "tray:click"),
+            HostEvent::ContextMenuClicked { id } => {
+                self.dispatch_action_id(&id, "context-menu:click")
+            }
+            HostEvent::ThemeChanged { label, theme } => {
+                self.with_window_state(&label, |st| st.theme = theme);
+                if let Some(win) = self.window_handle(&label) {
+                    let _ = win.emit(
+                        "window:theme-changed",
+                        json!({ "label": label, "theme": theme }),
+                    );
+                }
+                false
+            }
             HostEvent::UrlsOpened { urls } => {
                 let hooks = self
                     .inner
@@ -933,6 +1012,16 @@ impl AppHandle {
     /// Returns the sorted list of currently open window labels.
     pub fn windows(&self) -> Vec<String> {
         self.registry.window_labels()
+    }
+
+    /// Returns all connected physical displays reported by the active runtime.
+    pub fn displays(&self) -> Vec<DisplayInfo> {
+        self.registry.displays()
+    }
+
+    /// Returns the primary display (or first available display), if any.
+    pub fn primary_display(&self) -> Option<DisplayInfo> {
+        self.registry.primary_display()
     }
 
     /// Broadcasts an asynchronous push event to every open window.
@@ -1108,6 +1197,35 @@ impl WindowHandle {
         if let Ok(mut guard) = self.state.lock() {
             guard.on_close = on_close;
         }
+    }
+
+    /// Returns the current observed appearance theme (`Theme::Light` or `Theme::Dark`) of this window.
+    pub fn theme(&self) -> Theme {
+        self.state.lock().map(|g| g.theme).unwrap_or(Theme::Light)
+    }
+
+    /// Overrides the window theme (`Some(Theme::Dark | Theme::Light)`) or resets to OS system theme (`None`).
+    pub fn set_theme(&self, theme: Option<Theme>) {
+        if let Some(explicit) = theme {
+            if let Ok(mut guard) = self.state.lock() {
+                guard.theme = explicit;
+            }
+            let _ = self.emit(
+                "window:theme-changed",
+                json!({ "label": self.label.as_ref(), "theme": explicit }),
+            );
+        }
+        self.registry
+            .send_window_op(&self.label, WindowOp::SetTheme(theme));
+    }
+
+    /// Displays a native popup context menu at `position` (logical window coordinates) or cursor location.
+    pub fn show_context_menu(&self, items: Vec<MenuItemConfig>, position: Option<(i32, i32)>) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.last_context_menu = Some((items.clone(), position));
+        }
+        self.registry
+            .send_window_op(&self.label, WindowOp::ShowContextMenu { items, position });
     }
 
     pub fn show(&self) {

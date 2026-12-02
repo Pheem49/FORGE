@@ -17,11 +17,11 @@ pub use http;
 pub use tokio;
 
 pub use config::{
-    AppConfig, AppMetaConfig, BundleConfig, CloseBehavior, Config, DevConfig, ExportedCommand,
-    LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig, NamedTsType,
-    PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind, ShellCommandRule, ShellConfig,
-    SubmenuConfig, TrayConfig, UpdaterConfig, WindowConfig, WindowPermissionOverride,
-    WindowsSignConfig,
+    AppConfig, AppMetaConfig, BundleConfig, CloseBehavior, Config, DevConfig, DisplayInfo,
+    ExportedCommand, HttpConfig, LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig,
+    MenuItemConfig, NamedTsType, PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind,
+    ShellCommandRule, ShellConfig, SubmenuConfig, Theme, ThemePreference, TrayConfig,
+    UpdaterConfig, WindowConfig, WindowPermissionOverride, WindowsSignConfig,
 };
 pub use error::{Error, ErrorKind, ForgeError, Result, codes};
 pub use handler::{

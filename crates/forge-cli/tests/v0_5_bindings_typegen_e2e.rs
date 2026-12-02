@@ -136,7 +136,10 @@ fn render_typescript_bindings_emits_interfaces_enums_command_map_and_event_types
     assert!(dts.contains("\"window:file-hover\": { paths: string[] };"));
     assert!(dts.contains("\"window:file-drop\": { paths: string[] };"));
     assert!(dts.contains("\"window:file-hover-cancelled\": null;"));
+    assert!(dts.contains("\"window:theme-changed\": { label: string; theme: ForgeTheme };"));
+    assert!(dts.contains("\"context-menu:click\": { id: string };"));
     assert!(dts.contains("\"app:before-quit\": null;"));
+    assert!(dts.contains("export interface ForgeScreenBridge"));
 
     // 5. Streaming commands emit ForgeStreamTypes + TokenChunk interface
     assert!(dts.contains("export interface TokenChunk {\n  text: string;\n}"));

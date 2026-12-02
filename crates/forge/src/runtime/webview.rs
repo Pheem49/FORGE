@@ -14,7 +14,10 @@ use crate::config::MenuConfig;
 use crate::error::{Error, Result};
 use crate::kernel::ForgeKernel;
 #[cfg(feature = "desktop-ui")]
-use crate::runtime::desktop_ui::{build_muda_menu, build_native_tray, strip_tray_prefix};
+use crate::runtime::desktop_ui::{
+    build_muda_context_menu, build_muda_menu, build_native_tray, strip_context_prefix,
+    strip_tray_prefix,
+};
 use crate::runtime::{
     CloseDisposition, HostCommand, HostEvent, ProtocolRequest, RuntimeHost, WindowOp, WindowSpec,
     emit_script,
@@ -94,6 +97,7 @@ impl RuntimeHost for WebViewHost {
 
             match event {
                 Event::NewEvents(StartCause::Init) => {
+                    sync_webview_displays(window_target, &kernel.registry);
                     #[cfg(feature = "plugin-shortcut")]
                     if let Ok(mgr) = global_hotkey::GlobalHotKeyManager::new() {
                         hotkey_mgr = Some(mgr);
@@ -187,6 +191,15 @@ impl RuntimeHost for WebViewHost {
                                 .registry
                                 .handle_host_event(HostEvent::Focused { label, focused });
                         }
+                        WindowEvent::ThemeChanged(tao_theme) => {
+                            let theme = match tao_theme {
+                                tao::window::Theme::Dark => crate::config::Theme::Dark,
+                                _ => crate::config::Theme::Light,
+                            };
+                            let _ = kernel
+                                .registry
+                                .handle_host_event(HostEvent::ThemeChanged { label, theme });
+                        }
                         _ => {}
                     }
                 }
@@ -196,6 +209,12 @@ impl RuntimeHost for WebViewHost {
                         kernel.registry.handle_host_event(HostEvent::TrayClicked {
                             id: tray_id.to_string(),
                         })
+                    } else if let Some(ctx_id) = strip_context_prefix(&raw_id) {
+                        kernel
+                            .registry
+                            .handle_host_event(HostEvent::ContextMenuClicked {
+                                id: ctx_id.to_string(),
+                            })
                     } else {
                         kernel
                             .registry
@@ -558,6 +577,19 @@ fn apply_window_op(window: &Window, webview: &WebView, op: WindowOp) {
         WindowOp::AlwaysOnTop(on_top) => {
             window.set_always_on_top(on_top);
         }
+        WindowOp::SetTheme(theme) => {
+            let tao_theme = theme.map(|t| match t {
+                crate::config::Theme::Dark => tao::window::Theme::Dark,
+                crate::config::Theme::Light => tao::window::Theme::Light,
+            });
+            window.set_theme(tao_theme);
+        }
+        WindowOp::ShowContextMenu { items, position } => {
+            #[cfg(feature = "desktop-ui")]
+            show_native_context_menu(window, &items, position);
+            #[cfg(not(feature = "desktop-ui"))]
+            let _ = (items, position);
+        }
         WindowOp::Show => {
             window.set_visible(true);
         }
@@ -603,4 +635,64 @@ fn attach_native_menu(window: &Window, cfg: &MenuConfig) -> Result<muda::Menu> {
     }
 
     Ok(menu)
+}
+
+fn sync_webview_displays(
+    window_target: &EventLoopWindowTarget<LoopMessage>,
+    registry: &crate::runtime::WindowRegistry,
+) {
+    let primary_pos = window_target.primary_monitor().map(|m| m.position());
+    let mut displays = Vec::new();
+    for monitor in window_target.available_monitors() {
+        let pos = monitor.position();
+        let size = monitor.size();
+        let is_primary = primary_pos.is_some_and(|p| p == pos);
+        displays.push(crate::config::DisplayInfo {
+            name: monitor.name(),
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+            scale_factor: monitor.scale_factor(),
+            is_primary,
+        });
+    }
+    if !displays.is_empty() {
+        registry.set_displays(displays);
+    }
+}
+
+#[cfg(feature = "desktop-ui")]
+fn show_native_context_menu(
+    window: &Window,
+    items: &[crate::config::MenuItemConfig],
+    position: Option<(i32, i32)>,
+) {
+    use muda::ContextMenu;
+    let menu = build_muda_context_menu(items);
+    let pos = position.map(|(x, y)| {
+        muda::dpi::Position::Logical(muda::dpi::LogicalPosition::new(f64::from(x), f64::from(y)))
+    });
+
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::Cast;
+        use tao::platform::unix::WindowExtUnix;
+        let gtk_win: &gtk::Window = window.gtk_window().upcast_ref();
+        let _ = menu.show_context_menu_for_gtk_window(gtk_win, pos);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        unsafe {
+            let _ = menu.show_context_menu_for_hwnd(window.hwnd(), pos);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use tao::platform::macos::WindowExtMacOS;
+        unsafe {
+            let _ = menu.show_context_menu_for_nsview(window.ns_view() as isize, pos);
+        }
+    }
 }

@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::ExitHook;
-use crate::config::{Config, MenuConfig, TrayConfig};
+use crate::config::{Config, DisplayInfo, MenuConfig, MenuItemConfig, Theme, TrayConfig};
 use crate::error::{ErrorKind, ForgeError, codes};
 use crate::kernel::ForgeKernel;
 use crate::runtime::{
@@ -628,6 +628,48 @@ impl HeadlessApp {
                 paths,
             });
         self.drain_commands();
+    }
+
+    /// Simulates an OS theme change (`window:theme-changed`) on `window_label`.
+    pub fn simulate_theme_changed(&self, window_label: &str, theme: Theme) {
+        let _ = self
+            .kernel
+            .registry
+            .handle_host_event(HostEvent::ThemeChanged {
+                label: window_label.to_string(),
+                theme,
+            });
+        self.drain_commands();
+    }
+
+    /// Simulates clicking a native context menu item (`context-menu:click` or built-in `forge.*` action).
+    pub fn click_context_menu(&self, id: &str) {
+        let should_exit = self
+            .kernel
+            .registry
+            .handle_host_event(HostEvent::ContextMenuClicked { id: id.to_string() });
+        if should_exit && let Ok(mut closed) = self.closed.lock() {
+            *closed = true;
+        }
+        self.drain_commands();
+    }
+
+    /// Returns the last context menu items and optional `(x, y)` coordinates requested on `window_label`.
+    #[allow(clippy::type_complexity)]
+    pub fn last_context_menu(
+        &self,
+        window_label: &str,
+    ) -> Option<(Vec<MenuItemConfig>, Option<(i32, i32)>)> {
+        self.drain_commands();
+        self.kernel
+            .registry
+            .window_handle(window_label)
+            .and_then(|w| w.snapshot_state().last_context_menu)
+    }
+
+    /// Overrides the reported physical display list for deterministic `screen.displays` / `screen.primary` tests.
+    pub fn set_displays(&self, displays: Vec<DisplayInfo>) {
+        self.kernel.registry.set_displays(displays);
     }
 
     /// Simulates a secondary process launch forwarding CLI `args` and `cwd` over `SingleInstanceGuard`.

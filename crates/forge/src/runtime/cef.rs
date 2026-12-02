@@ -342,7 +342,7 @@ fn populate_cef_menubar(menubar: &Panel, cfg: &MenuConfig, kernel: &Arc<ForgeKer
 
     for sub_cfg in &cfg.submenu {
         let mut model_delegate =
-            ForgeMenuModelDelegate::new(Arc::clone(kernel), Arc::clone(&cmd_to_id));
+            ForgeMenuModelDelegate::new(Arc::clone(kernel), Arc::clone(&cmd_to_id), false);
         let Some(model) = cef::menu_model_create(Some(&mut model_delegate)) else {
             continue;
         };
@@ -441,11 +441,11 @@ cef::wrap_app! {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 cef::wrap_menu_model_delegate! {
     struct ForgeMenuModelDelegate {
         kernel: Arc<ForgeKernel>,
         cmd_to_id: Arc<Mutex<HashMap<c_int, String>>>,
+        is_context_menu: bool,
     }
 
     impl MenuModelDelegate {
@@ -461,16 +461,45 @@ cef::wrap_menu_model_delegate! {
                 .ok()
                 .and_then(|m| m.get(&command_id).cloned());
             if let Some(id) = item_id {
-                let should_exit = self
-                    .kernel
-                    .registry
-                    .handle_host_event(HostEvent::MenuClicked { id });
+                let event = if self.is_context_menu {
+                    HostEvent::ContextMenuClicked { id }
+                } else {
+                    HostEvent::MenuClicked { id }
+                };
+                let should_exit = self.kernel.registry.handle_host_event(event);
                 if should_exit {
                     cef::quit_message_loop();
                 }
             }
         }
     }
+}
+
+fn build_cef_context_menu_model(
+    kernel: &Arc<ForgeKernel>,
+    items: &[crate::config::MenuItemConfig],
+) -> Option<MenuModel> {
+    let cmd_to_id: Arc<Mutex<HashMap<c_int, String>>> = Arc::new(Mutex::new(HashMap::new()));
+    let mut delegate =
+        ForgeMenuModelDelegate::new(Arc::clone(kernel), Arc::clone(&cmd_to_id), true);
+    let model = cef::menu_model_create(Some(&mut delegate))?;
+    let mut next_cmd: c_int = 20_000;
+    for item in items {
+        if item.separator {
+            model.add_separator();
+            continue;
+        }
+        let label = item.label.as_deref().unwrap_or("Item");
+        let id = item.id.as_deref().unwrap_or(label).to_string();
+        let cmd_id = next_cmd;
+        next_cmd += 1;
+        if let Ok(mut map) = cmd_to_id.lock() {
+            map.insert(cmd_id, id);
+        }
+        model.add_item(cmd_id, Some(&CefString::from(label)));
+        model.set_enabled(cmd_id, c_int::from(item.enabled));
+    }
+    Some(model)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -888,6 +917,24 @@ cef::wrap_task! {
                         }
                         WindowOp::AlwaysOnTop(on_top) => {
                             window.set_always_on_top(c_int::from(*on_top));
+                        }
+                        WindowOp::SetTheme(_theme) => {
+                            window.theme_changed();
+                        }
+                        WindowOp::ShowContextMenu { items, position } => {
+                            if let Some(mut model) = build_cef_context_menu_model(&self.kernel, items) {
+                                let bounds = window.bounds();
+                                let (dx, dy) = position.unwrap_or((16, 16));
+                                let screen_pt = cef::Point {
+                                    x: bounds.x.saturating_add(dx),
+                                    y: bounds.y.saturating_add(dy),
+                                };
+                                window.show_menu(
+                                    Some(&mut model),
+                                    Some(&screen_pt),
+                                    cef::MenuAnchorPosition::TOPLEFT,
+                                );
+                            }
                         }
                         WindowOp::Show => {
                             window.show();

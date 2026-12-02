@@ -1,5 +1,7 @@
 //! Built-in native desktop capability plugins implementing [`crate::Plugin`].
 
+#[cfg(feature = "plugin-autostart")]
+pub mod autostart;
 #[cfg(feature = "plugin-clipboard")]
 pub mod clipboard;
 #[cfg(feature = "plugin-deep-link")]
@@ -8,6 +10,8 @@ pub mod deep_link;
 pub mod dialog;
 #[cfg(feature = "plugin-fs")]
 pub mod fs;
+#[cfg(feature = "plugin-http")]
+pub mod http_client;
 #[cfg(feature = "plugin-log")]
 pub mod log;
 #[cfg(feature = "plugin-notification")]
@@ -18,11 +22,17 @@ pub mod opener;
 pub mod shell;
 #[cfg(feature = "plugin-shortcut")]
 pub mod shortcut;
+#[cfg(feature = "plugin-store")]
+pub mod store;
 #[cfg(feature = "plugin-updater")]
 pub mod updater;
 #[cfg(feature = "plugin-vault")]
 pub mod vault;
 
+#[cfg(feature = "plugin-autostart")]
+pub use autostart::{
+    AutostartBackend, AutostartPlugin, AutostartSpec, MemoryAutostartBackend, OsAutostartBackend,
+};
 #[cfg(feature = "plugin-clipboard")]
 pub use clipboard::ClipboardPlugin;
 #[cfg(feature = "plugin-deep-link")]
@@ -31,6 +41,11 @@ pub use deep_link::DeepLinkPlugin;
 pub use dialog::DialogPlugin;
 #[cfg(feature = "plugin-fs")]
 pub use fs::AppFsPlugin;
+#[cfg(feature = "plugin-http")]
+pub use http_client::{
+    HttpPlugin, HttpRequestReq, HttpResponseRes, HttpTransport, MemoryHttpTransport,
+    RawHttpResponse, UreqHttpTransport, ValidatedHttpRequest,
+};
 #[cfg(feature = "plugin-log")]
 pub use log::{
     LogEntry, LogPathRes, LogPlugin, LogRecentReq, LogSink, LogWriteReq, Logger, MemoryLogSink,
@@ -47,6 +62,11 @@ pub use shell::{
 };
 #[cfg(feature = "plugin-shortcut")]
 pub use shortcut::{GlobalShortcutPlugin, HostShortcutBackend, ShortcutBackend};
+#[cfg(feature = "plugin-store")]
+pub use store::{
+    AppStore, FileStoreBackend, MemoryStoreBackend, StoreBackend, StoreKeyReq, StorePlugin,
+    StoreSetReq,
+};
 #[cfg(feature = "plugin-updater")]
 pub use updater::{
     ApplyOutcome, AvailableUpdate, MemoryUpdateTransport, OsUpdateApplier, UpdateApplier,
@@ -109,6 +129,18 @@ impl crate::Plugin for StandardPlugins {
         #[cfg(feature = "plugin-log")]
         {
             app = app.plugin(LogPlugin::new());
+        }
+        #[cfg(feature = "plugin-store")]
+        {
+            app = app.plugin(StorePlugin::new());
+        }
+        #[cfg(feature = "plugin-autostart")]
+        {
+            app = app.plugin(AutostartPlugin::new());
+        }
+        #[cfg(feature = "plugin-http")]
+        {
+            app = app.plugin(HttpPlugin::new());
         }
         app
     }

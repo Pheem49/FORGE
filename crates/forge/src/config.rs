@@ -10,11 +10,11 @@ use tar::Archive;
 
 use crate::error::{Error, Result};
 pub use crate::manifest::{
-    AppMetaConfig, BundleConfig, CloseBehavior, DevConfig, ExportedCommand, LogLevel,
-    LoggingConfig, MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig, NamedTsType,
-    PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind, ShellCommandRule, ShellConfig,
-    SubmenuConfig, TrayConfig, UpdaterConfig, WindowConfig, WindowPermissionOverride,
-    WindowsSignConfig,
+    AppMetaConfig, BundleConfig, CloseBehavior, DevConfig, DisplayInfo, ExportedCommand,
+    HttpConfig, LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig,
+    NamedTsType, PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind, ShellCommandRule,
+    ShellConfig, SubmenuConfig, Theme, ThemePreference, TrayConfig, UpdaterConfig, WindowConfig,
+    WindowPermissionOverride, WindowsSignConfig,
 };
 
 /// Resolved configuration for a FORGE application.
@@ -33,6 +33,7 @@ pub struct Config {
     pub updater: UpdaterConfig,
     pub shell: ShellConfig,
     pub logging: LoggingConfig,
+    pub http: HttpConfig,
     #[serde(skip)]
     pub(crate) in_memory_assets: Option<HashMap<String, Vec<u8>>>,
     #[serde(skip)]
@@ -54,6 +55,7 @@ impl From<Manifest> for Config {
             updater: m.updater,
             shell: m.shell,
             logging: m.logging,
+            http: m.http,
             in_memory_assets: None,
             explicit_state_dir: None,
         }
