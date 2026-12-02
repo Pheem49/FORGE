@@ -16,6 +16,7 @@ use crate::kernel::assets::percent_decode;
 use crate::manifest::NamedTsType;
 use crate::runtime::{AppHandle, WindowHandle};
 use crate::schema::{TsSchema, collect_schema, defs_to_vec};
+use crate::stream::{ActiveStreamContext, Channel};
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -120,13 +121,14 @@ pub struct InvokeContext {
     pub(crate) app_handle: AppHandle,
     pub(crate) window: WindowHandle,
     pub(crate) headers: HeaderMap,
+    pub(crate) stream: Option<Arc<ActiveStreamContext>>,
 }
 
 mod sealed {
     pub trait Sealed {}
 }
 
-/// Sealed extractor trait for context arguments (`State<T>`, `WindowHandle`, `AppHandle`, `AppConfig`, `Meta<T>`)
+/// Sealed extractor trait for context arguments (`State<T>`, `WindowHandle`, `AppHandle`, `AppConfig`, `Meta<T>`, `Channel<T>`)
 /// that are injected by FORGE without consuming the request body.
 pub trait FromContext: sealed::Sealed + Sized {
     #[doc(hidden)]
@@ -138,8 +140,25 @@ pub trait FromContext: sealed::Sealed + Sized {
     fn from_context(ctx: &InvokeContext) -> Result<Self, ForgeError>;
 }
 
+/// Extension of [`FromContext`] for [`crate::App::command_typed`] handlers, allowing `Channel<T>`
+/// extractors to export their stream item TypeScript schema to `forge bindings`.
+pub trait TypedFromContext: FromContext {
+    #[doc(hidden)]
+    fn stream_item_schema(
+        _defs: &mut std::collections::BTreeMap<String, String>,
+    ) -> Option<String> {
+        None
+    }
+}
+
 /// Shared application state extractor (`Clone` + `Deref<Target = T>`).
 pub struct State<T: ?Sized>(Arc<T>);
+
+impl<T: ?Sized> State<T> {
+    pub(crate) fn from_arc(arc: Arc<T>) -> Self {
+        Self(arc)
+    }
+}
 
 impl<T: ?Sized> Clone for State<T> {
     fn clone(&self) -> Self {
@@ -172,6 +191,8 @@ impl<T: Send + Sync + 'static> FromContext for State<T> {
     }
 }
 
+impl<T: Send + Sync + 'static> TypedFromContext for State<T> {}
+
 impl<T: DeserializeOwned + Send + 'static> sealed::Sealed for Meta<T> {}
 
 impl<T: DeserializeOwned + Send + 'static> FromContext for Meta<T> {
@@ -203,6 +224,8 @@ impl<T: DeserializeOwned + Send + 'static> FromContext for Meta<T> {
     }
 }
 
+impl<T: DeserializeOwned + Send + 'static> TypedFromContext for Meta<T> {}
+
 impl sealed::Sealed for AppConfig {}
 
 impl FromContext for AppConfig {
@@ -210,6 +233,8 @@ impl FromContext for AppConfig {
         Ok(AppConfig(Arc::clone(&ctx.config)))
     }
 }
+
+impl TypedFromContext for AppConfig {}
 
 impl sealed::Sealed for WindowHandle {}
 
@@ -219,11 +244,40 @@ impl FromContext for WindowHandle {
     }
 }
 
+impl TypedFromContext for WindowHandle {}
+
 impl sealed::Sealed for AppHandle {}
 
 impl FromContext for AppHandle {
     fn from_context(ctx: &InvokeContext) -> Result<Self, ForgeError> {
         Ok(ctx.app_handle.clone())
+    }
+}
+
+impl TypedFromContext for AppHandle {}
+
+impl<T: Serialize + Send + 'static> sealed::Sealed for Channel<T> {}
+
+impl<T: Serialize + Send + 'static> FromContext for Channel<T> {
+    fn from_context(ctx: &InvokeContext) -> Result<Self, ForgeError> {
+        let Some(active) = &ctx.stream else {
+            return Err(ForgeError::bad_request(
+                codes::INVALID_PAYLOAD,
+                "command requires streaming invocation (use window.forge.stream or provide X-Forge-Stream-Id header)",
+            ));
+        };
+        Ok(Channel::new(
+            active.stream_id.clone(),
+            ctx.window.clone(),
+            Arc::clone(&active.cancelled),
+            Arc::clone(&active.notify),
+        ))
+    }
+}
+
+impl<T: Serialize + TsSchema + Send + 'static> TypedFromContext for Channel<T> {
+    fn stream_item_schema(defs: &mut std::collections::BTreeMap<String, String>) -> Option<String> {
+        Some(collect_schema::<T>(defs))
     }
 }
 
@@ -240,12 +294,13 @@ pub struct WithPayloadBinaryReply;
 #[doc(hidden)]
 pub struct BinaryInOut;
 
-/// Exported TypeScript payload/result types for a [`TypedCommandHandler`].
+/// Exported TypeScript payload/result/stream types for a [`TypedCommandHandler`].
 #[doc(hidden)]
 #[derive(Debug, Clone)]
 pub struct CommandSchemaInfo {
     pub payload_ts: String,
     pub result_ts: String,
+    pub stream_item_ts: Option<String>,
     pub types: Vec<NamedTsType>,
 }
 
@@ -595,14 +650,22 @@ macro_rules! impl_command_handler {
             Fut: Future<Output = Result<Res, Err>> + Send + 'static,
             Res: Serialize + TsSchema + Send + 'static,
             Err: Into<ForgeError> + Send + 'static,
-            $($E: FromContext + Send + 'static,)*
+            $($E: TypedFromContext + Send + 'static,)*
         {
+            #[allow(unused_mut)]
             fn schema_info() -> CommandSchemaInfo {
                 let mut defs = std::collections::BTreeMap::new();
+                let mut stream_item_ts = None;
+                $(
+                    if let Some(s) = $E::stream_item_schema(&mut defs) {
+                        stream_item_ts = Some(s);
+                    }
+                )*
                 let result_ts = collect_schema::<Res>(&mut defs);
                 CommandSchemaInfo {
                     payload_ts: "void".to_string(),
                     result_ts,
+                    stream_item_ts,
                     types: defs_to_vec(defs),
                 }
             }
@@ -615,15 +678,23 @@ macro_rules! impl_command_handler {
             Req: DeserializeOwned + TsSchema + Send + 'static,
             Res: Serialize + TsSchema + Send + 'static,
             Err: Into<ForgeError> + Send + 'static,
-            $($E: FromContext + Send + 'static,)*
+            $($E: TypedFromContext + Send + 'static,)*
         {
+            #[allow(unused_mut)]
             fn schema_info() -> CommandSchemaInfo {
                 let mut defs = std::collections::BTreeMap::new();
+                let mut stream_item_ts = None;
+                $(
+                    if let Some(s) = $E::stream_item_schema(&mut defs) {
+                        stream_item_ts = Some(s);
+                    }
+                )*
                 let payload_ts = collect_schema::<Req>(&mut defs);
                 let result_ts = collect_schema::<Res>(&mut defs);
                 CommandSchemaInfo {
                     payload_ts,
                     result_ts,
+                    stream_item_ts,
                     types: defs_to_vec(defs),
                 }
             }
@@ -635,14 +706,22 @@ macro_rules! impl_command_handler {
             Fut: Future<Output = Result<Res, Err>> + Send + 'static,
             Res: Serialize + TsSchema + Send + 'static,
             Err: Into<ForgeError> + Send + 'static,
-            $($E: FromContext + Send + 'static,)*
+            $($E: TypedFromContext + Send + 'static,)*
         {
+            #[allow(unused_mut)]
             fn schema_info() -> CommandSchemaInfo {
                 let mut defs = std::collections::BTreeMap::new();
+                let mut stream_item_ts = None;
+                $(
+                    if let Some(s) = $E::stream_item_schema(&mut defs) {
+                        stream_item_ts = Some(s);
+                    }
+                )*
                 let result_ts = collect_schema::<Res>(&mut defs);
                 CommandSchemaInfo {
                     payload_ts: "Uint8Array".to_string(),
                     result_ts,
+                    stream_item_ts,
                     types: defs_to_vec(defs),
                 }
             }
@@ -653,13 +732,22 @@ macro_rules! impl_command_handler {
             Func: Fn($($E,)*) -> Fut + Clone + Send + Sync + 'static,
             Fut: Future<Output = Result<RawBytes, Err>> + Send + 'static,
             Err: Into<ForgeError> + Send + 'static,
-            $($E: FromContext + Send + 'static,)*
+            $($E: TypedFromContext + Send + 'static,)*
         {
+            #[allow(unused_mut)]
             fn schema_info() -> CommandSchemaInfo {
+                let mut defs = std::collections::BTreeMap::new();
+                let mut stream_item_ts = None;
+                $(
+                    if let Some(s) = $E::stream_item_schema(&mut defs) {
+                        stream_item_ts = Some(s);
+                    }
+                )*
                 CommandSchemaInfo {
                     payload_ts: "void".to_string(),
                     result_ts: "Uint8Array".to_string(),
-                    types: Vec::new(),
+                    stream_item_ts,
+                    types: defs_to_vec(defs),
                 }
             }
         }
@@ -670,14 +758,22 @@ macro_rules! impl_command_handler {
             Fut: Future<Output = Result<RawBytes, Err>> + Send + 'static,
             Req: DeserializeOwned + TsSchema + Send + 'static,
             Err: Into<ForgeError> + Send + 'static,
-            $($E: FromContext + Send + 'static,)*
+            $($E: TypedFromContext + Send + 'static,)*
         {
+            #[allow(unused_mut)]
             fn schema_info() -> CommandSchemaInfo {
                 let mut defs = std::collections::BTreeMap::new();
+                let mut stream_item_ts = None;
+                $(
+                    if let Some(s) = $E::stream_item_schema(&mut defs) {
+                        stream_item_ts = Some(s);
+                    }
+                )*
                 let payload_ts = collect_schema::<Req>(&mut defs);
                 CommandSchemaInfo {
                     payload_ts,
                     result_ts: "Uint8Array".to_string(),
+                    stream_item_ts,
                     types: defs_to_vec(defs),
                 }
             }
@@ -688,13 +784,22 @@ macro_rules! impl_command_handler {
             Func: Fn($($E,)* RawBytes) -> Fut + Clone + Send + Sync + 'static,
             Fut: Future<Output = Result<RawBytes, Err>> + Send + 'static,
             Err: Into<ForgeError> + Send + 'static,
-            $($E: FromContext + Send + 'static,)*
+            $($E: TypedFromContext + Send + 'static,)*
         {
+            #[allow(unused_mut)]
             fn schema_info() -> CommandSchemaInfo {
+                let mut defs = std::collections::BTreeMap::new();
+                let mut stream_item_ts = None;
+                $(
+                    if let Some(s) = $E::stream_item_schema(&mut defs) {
+                        stream_item_ts = Some(s);
+                    }
+                )*
                 CommandSchemaInfo {
                     payload_ts: "Uint8Array".to_string(),
                     result_ts: "Uint8Array".to_string(),
-                    types: Vec::new(),
+                    stream_item_ts,
+                    types: defs_to_vec(defs),
                 }
             }
         }

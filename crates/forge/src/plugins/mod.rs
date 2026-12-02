@@ -8,6 +8,8 @@ pub mod deep_link;
 pub mod dialog;
 #[cfg(feature = "plugin-fs")]
 pub mod fs;
+#[cfg(feature = "plugin-log")]
+pub mod log;
 #[cfg(feature = "plugin-notification")]
 pub mod notification;
 #[cfg(feature = "plugin-opener")]
@@ -29,6 +31,11 @@ pub use deep_link::DeepLinkPlugin;
 pub use dialog::DialogPlugin;
 #[cfg(feature = "plugin-fs")]
 pub use fs::AppFsPlugin;
+#[cfg(feature = "plugin-log")]
+pub use log::{
+    LogEntry, LogPathRes, LogPlugin, LogRecentReq, LogSink, LogWriteReq, Logger, MemoryLogSink,
+    RollingFileLogSink,
+};
 #[cfg(feature = "plugin-notification")]
 pub use notification::NotificationPlugin;
 #[cfg(feature = "plugin-opener")]
@@ -36,7 +43,7 @@ pub use opener::{OpenerPlugin, OsUrlOpener, RecordedUrlOpener, UrlOpener};
 #[cfg(feature = "plugin-shell")]
 pub use shell::{
     OsShellExecutor, RecordedShellExecutor, ResolvedShellCall, ShellExecutor, ShellOutput,
-    ShellPlugin, ShellSpawnResult,
+    ShellPlugin, ShellSpawnResult, ShellStreamEvent, ShellStreamSummary,
 };
 #[cfg(feature = "plugin-shortcut")]
 pub use shortcut::{GlobalShortcutPlugin, HostShortcutBackend, ShortcutBackend};
@@ -98,6 +105,10 @@ impl crate::Plugin for StandardPlugins {
         #[cfg(feature = "plugin-shell")]
         {
             app = app.plugin(ShellPlugin::new());
+        }
+        #[cfg(feature = "plugin-log")]
+        {
+            app = app.plugin(LogPlugin::new());
         }
         app
     }

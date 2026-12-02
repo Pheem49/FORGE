@@ -23,6 +23,7 @@ use crate::handler::{ErasedCommand, StateMap};
 #[cfg(feature = "dev-tools")]
 use crate::runtime::AppHandle;
 use crate::runtime::{ProtocolRequest, ProtocolResponse, WindowRegistry};
+use crate::stream::StreamRegistry;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_assets.rs"));
 
@@ -36,6 +37,7 @@ pub(crate) struct ForgeKernel {
     pub(crate) launch_token: String,
     pub(crate) smoke_test_enabled: bool,
     pub(crate) registry: Arc<WindowRegistry>,
+    pub(crate) streams: Arc<StreamRegistry>,
     #[allow(dead_code)]
     pub(crate) tokio_handle: tokio::runtime::Handle,
     #[cfg(feature = "dev-tools")]
@@ -134,6 +136,7 @@ impl ForgeKernel {
         };
 
         let launch_token = crate::util::random_hex_token::<32>()?;
+        let streams = registry.streams();
 
         Ok(Self {
             config: Arc::new(config),
@@ -145,6 +148,7 @@ impl ForgeKernel {
             launch_token,
             smoke_test_enabled,
             registry,
+            streams,
             tokio_handle,
             #[cfg(feature = "dev-tools")]
             dev_proxy,
@@ -206,7 +210,7 @@ impl ForgeKernel {
             };
         }
 
-        self.serve_static_asset(&req.method, raw_path)
+        self.serve_static_asset(&req.method, raw_path, &req.headers)
     }
 
     pub(super) fn active_csp(&self) -> &'static str {

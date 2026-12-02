@@ -4,7 +4,7 @@ use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use crate::handler::RawBytes;
-use crate::manifest::{CloseBehavior, NamedTsType};
+use crate::manifest::{CloseBehavior, LogLevel, NamedTsType};
 
 /// Zero-macro TypeScript schema reflection trait used by [`crate::App::command_typed`] and `forge bindings`.
 pub trait TsSchema {
@@ -102,6 +102,12 @@ impl TsSchema for serde_json::Value {
 impl TsSchema for CloseBehavior {
     fn ts_type() -> String {
         "\"close\" | \"hide\" | \"emit\"".to_string()
+    }
+}
+
+impl TsSchema for LogLevel {
+    fn ts_type() -> String {
+        "\"trace\" | \"debug\" | \"info\" | \"warn\" | \"error\"".to_string()
     }
 }
 

@@ -31,6 +31,7 @@ plugin-deep-link = []
 plugin-shortcut = ["dep:global-hotkey"]
 plugin-vault = ["dep:keyring"]
 plugin-shell = []
+plugin-log = ["dep:dirs"]
 plugin-updater = [
     "dep:base64",
     "dep:dirs",
@@ -49,6 +50,7 @@ plugins = [
     "plugin-shortcut",
     "plugin-vault",
     "plugin-shell",
+    "plugin-log",
     "plugin-updater",
 ]
 

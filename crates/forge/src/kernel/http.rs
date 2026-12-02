@@ -1,6 +1,6 @@
 use http::header::{
-    CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderValue,
-    X_CONTENT_TYPE_OPTIONS,
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY,
+    CONTENT_TYPE, HeaderValue, X_CONTENT_TYPE_OPTIONS,
 };
 use http::{HeaderMap, StatusCode};
 use serde_json::Value;
@@ -35,6 +35,52 @@ pub(crate) fn build_response(
     headers.insert(CONTENT_LENGTH, HeaderValue::from(content_len));
     ProtocolResponse {
         status,
+        headers,
+        body,
+    }
+}
+
+pub(crate) fn build_asset_response(
+    status: StatusCode,
+    content_type: &'static str,
+    body: Vec<u8>,
+    content_len: usize,
+    content_range: Option<String>,
+    csp: &'static str,
+) -> ProtocolResponse {
+    let mut headers = security_headers(csp);
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if let Some(range) = content_range
+        && let Ok(val) = HeaderValue::from_str(&range)
+    {
+        headers.insert(CONTENT_RANGE, val);
+    }
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(content_len));
+    ProtocolResponse {
+        status,
+        headers,
+        body,
+    }
+}
+
+pub(crate) fn range_not_satisfiable_response(
+    total_len: u64,
+    csp: &'static str,
+) -> ProtocolResponse {
+    let mut headers = security_headers(csp);
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if let Ok(val) = HeaderValue::from_str(&format!("bytes */{total_len}")) {
+        headers.insert(CONTENT_RANGE, val);
+    }
+    let body = b"Range Not Satisfiable".to_vec();
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
+    ProtocolResponse {
+        status: StatusCode::RANGE_NOT_SATISFIABLE,
         headers,
         body,
     }

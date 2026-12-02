@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use crate::config::{CloseBehavior, Config, MenuConfig, RuntimeKind, TrayConfig, WindowConfig};
 use crate::error::{ForgeError, codes};
 use crate::single_instance::SecondInstancePayload;
+use crate::stream::StreamRegistry;
 use crate::window_state::{SavedWindowGeometry, WindowStateStore};
 
 const MAX_EARLY_EVENT_BUFFER: usize = 64;
@@ -357,6 +358,7 @@ struct RegistryInner {
 pub(crate) struct WindowRegistry {
     inner: Mutex<RegistryInner>,
     tx: mpsc::UnboundedSender<HostCommand>,
+    streams: Arc<StreamRegistry>,
 }
 
 impl WindowRegistry {
@@ -425,6 +427,7 @@ impl WindowRegistry {
                 shortcut_hooks: Vec::new(),
             }),
             tx,
+            streams: Arc::new(StreamRegistry::new()),
         });
 
         let _ = startup_specs;
@@ -555,9 +558,25 @@ impl WindowRegistry {
         self.inner.lock().is_ok_and(|g| g.is_headless)
     }
 
+    pub(crate) fn streams(&self) -> Arc<StreamRegistry> {
+        Arc::clone(&self.streams)
+    }
+
     pub(crate) fn quit(&self) {
-        if let Ok(mut guard) = self.inner.lock() {
+        let labels: Vec<String> = if let Ok(mut guard) = self.inner.lock() {
             guard.quitting = true;
+            guard.windows.keys().cloned().collect()
+        } else {
+            Vec::new()
+        };
+        for label in labels {
+            let _ = self.tx.send(HostCommand::Window {
+                label,
+                op: WindowOp::Emit {
+                    event: "app:before-quit".to_string(),
+                    payload_json: "null".to_string(),
+                },
+            });
         }
         let _ = self.tx.send(HostCommand::Quit);
     }
@@ -762,6 +781,7 @@ impl WindowRegistry {
                 false
             }
             HostEvent::Closed { label } => {
+                self.streams.cancel_for_window(&label);
                 let Ok(mut guard) = self.inner.lock() else {
                     return true;
                 };

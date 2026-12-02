@@ -43,6 +43,7 @@ fn render_typescript_bindings_emits_interfaces_enums_command_map_and_event_types
             builtin: false,
             payload_ts: Some("SearchReq".into()),
             result_ts: Some("SearchReply".into()),
+            stream_item_ts: None,
             types: vec![
                 NamedTsType {
                     name: "SearchReq".into(),
@@ -63,6 +64,7 @@ fn render_typescript_bindings_emits_interfaces_enums_command_map_and_event_types
             builtin: false,
             payload_ts: Some("VaultKeyReq".into()),
             result_ts: Some("string | null".into()),
+            stream_item_ts: None,
             types: vec![NamedTsType {
                 name: "VaultKeyReq".into(),
                 declaration: "export interface VaultKeyReq {\n  key: string;\n}".into(),
@@ -73,6 +75,7 @@ fn render_typescript_bindings_emits_interfaces_enums_command_map_and_event_types
             builtin: false,
             payload_ts: Some("VaultKeyReq".into()),
             result_ts: Some("boolean".into()),
+            stream_item_ts: None,
             // Duplicate `VaultKeyReq` across commands must be deduplicated cleanly!
             types: vec![NamedTsType {
                 name: "VaultKeyReq".into(),
@@ -84,6 +87,7 @@ fn render_typescript_bindings_emits_interfaces_enums_command_map_and_event_types
             builtin: true,
             payload_ts: Some("void".into()),
             result_ts: Some("void".into()),
+            stream_item_ts: None,
             types: vec![],
         },
         ExportedCommand {
@@ -91,7 +95,19 @@ fn render_typescript_bindings_emits_interfaces_enums_command_map_and_event_types
             builtin: false,
             payload_ts: None,
             result_ts: None,
+            stream_item_ts: None,
             types: vec![],
+        },
+        ExportedCommand {
+            name: "chat.stream".into(),
+            builtin: false,
+            payload_ts: Some("SearchReq".into()),
+            result_ts: Some("number".into()),
+            stream_item_ts: Some("TokenChunk".into()),
+            types: vec![NamedTsType {
+                name: "TokenChunk".into(),
+                declaration: "export interface TokenChunk {\n  text: string;\n}".into(),
+            }],
         },
     ];
 
@@ -120,6 +136,13 @@ fn render_typescript_bindings_emits_interfaces_enums_command_map_and_event_types
     assert!(dts.contains("\"window:file-hover\": { paths: string[] };"));
     assert!(dts.contains("\"window:file-drop\": { paths: string[] };"));
     assert!(dts.contains("\"window:file-hover-cancelled\": null;"));
+    assert!(dts.contains("\"app:before-quit\": null;"));
+
+    // 5. Streaming commands emit ForgeStreamTypes + TokenChunk interface
+    assert!(dts.contains("export interface TokenChunk {\n  text: string;\n}"));
+    assert!(
+        dts.contains("\"chat.stream\": { payload: SearchReq; item: TokenChunk; result: number };")
+    );
 }
 
 #[test]
@@ -163,6 +186,7 @@ allow_flags = false
             builtin: false,
             payload_ts: Some("ShellInvokeReq".into()),
             result_ts: Some("ShellOutput".into()),
+            stream_item_ts: None,
             types: vec![
                 NamedTsType {
                     name: "ShellInvokeReq".into(),

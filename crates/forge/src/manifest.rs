@@ -77,6 +77,8 @@ pub struct AppMetaConfig {
     pub exit_on_last_window_close: bool,
     /// Custom URI schemes registered with the OS (`[app] schemes = ["myapp"]` -> `myapp://...`).
     pub schemes: Vec<String>,
+    /// When `true`, unmatched non-asset GET/HEAD paths (e.g. `/settings/profile`) fall back to `/index.html`.
+    pub spa_fallback: bool,
 }
 
 impl Default for AppMetaConfig {
@@ -91,6 +93,7 @@ impl Default for AppMetaConfig {
             single_instance: false,
             exit_on_last_window_close: true,
             schemes: Vec::new(),
+            spa_fallback: false,
         }
     }
 }
@@ -292,8 +295,78 @@ pub struct ExportedCommand {
     pub payload_ts: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_ts: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_item_ts: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub types: Vec<NamedTsType>,
+}
+
+/// Minimum severity level for `[logging]` and `LogPlugin`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Trace,
+    Debug,
+    #[default]
+    Info,
+    Warn,
+    Error,
+}
+
+impl LogLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Trace => "TRACE",
+            Self::Debug => "DEBUG",
+            Self::Info => "INFO",
+            Self::Warn => "WARN",
+            Self::Error => "ERROR",
+        }
+    }
+}
+
+impl fmt::Display for LogLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+fn default_log_max_file_bytes() -> u64 {
+    5 * 1024 * 1024
+}
+
+fn default_log_max_files() -> usize {
+    5
+}
+
+/// Declarative structured logging and crash reporting configuration (`[logging]` in `forge.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoggingConfig {
+    pub level: LogLevel,
+    #[serde(default = "default_true")]
+    pub to_stderr: bool,
+    #[serde(default = "default_true")]
+    pub to_file: bool,
+    #[serde(default = "default_log_max_file_bytes")]
+    pub max_file_bytes: u64,
+    #[serde(default = "default_log_max_files")]
+    pub max_files: usize,
+    #[serde(default = "default_true")]
+    pub crash_reports: bool,
+}
+
+impl Default for LoggingConfig {
+    fn default() -> Self {
+        Self {
+            level: LogLevel::Info,
+            to_stderr: true,
+            to_file: true,
+            max_file_bytes: default_log_max_file_bytes(),
+            max_files: default_log_max_files(),
+            crash_reports: true,
+        }
+    }
 }
 
 /// Declarative allow-listed external command or sidecar rule (`[[shell.commands]]` in `forge.toml`).
@@ -433,6 +506,7 @@ pub struct Manifest {
     pub bundle: BundleConfig,
     pub updater: UpdaterConfig,
     pub shell: ShellConfig,
+    pub logging: LoggingConfig,
 }
 
 const RESERVED_SCHEMES: &[&str] = &[

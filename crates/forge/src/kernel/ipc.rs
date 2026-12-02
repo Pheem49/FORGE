@@ -90,6 +90,14 @@ impl ForgeKernel {
             let cancelled = self.registry.cancel_pending_file_drag(window.label());
             return json_ok_response(&json!({ "cancelled": cancelled }), csp);
         }
+        if cmd_name == "__forge_cancel_stream" {
+            let stream_id = serde_json::from_slice::<Value>(&req.body)
+                .ok()
+                .and_then(|v| v.get("stream_id").and_then(Value::as_str).map(String::from))
+                .unwrap_or_default();
+            let cancelled = self.streams.cancel(window.label(), &stream_id);
+            return json_ok_response(&json!({ "cancelled": cancelled }), csp);
+        }
         if self.smoke_test_enabled && cmd_name == "__forge_ready" {
             let ua = serde_json::from_slice::<Value>(&req.body)
                 .ok()
@@ -149,28 +157,63 @@ impl ForgeKernel {
             }
         };
 
+        let (stream_ctx, _stream_guard) = if let Some(raw_stream_id) = req
+            .headers
+            .get("x-forge-stream-id")
+            .and_then(|v| v.to_str().ok())
+        {
+            match self
+                .streams
+                .register(window.label(), raw_stream_id.to_string())
+            {
+                Ok((active, guard)) => (Some(Arc::new(active)), Some(guard)),
+                Err(err) => return json_error_response(err.status_code(), &err, csp),
+            }
+        } else {
+            (None, None)
+        };
+
+        let end_stream_info = stream_ctx
+            .as_ref()
+            .map(|s| (window.clone(), s.stream_id.clone()));
+
         let ctx = InvokeContext {
             states: Arc::clone(&self.states),
             config: Arc::clone(&self.config),
             app_handle: AppHandle::new(Arc::clone(&self.registry)),
             window,
             headers: req.headers,
+            stream: stream_ctx,
         };
 
         let fut = command.call(ctx, ipc_body);
-        match CatchUnwindFuture(fut).await {
+        let response = match CatchUnwindFuture(fut).await {
             Ok(Ok(IpcBody::Json(reply_value))) => json_ok_response(&reply_value, csp),
             Ok(Ok(IpcBody::Bytes(reply_bytes))) => binary_ok_response(reply_bytes, csp),
             Ok(Err(forge_err)) => json_error_response(forge_err.status_code(), &forge_err, csp),
             Err(panic_payload) => {
                 let panic_msg = extract_panic_message(panic_payload);
+                #[cfg(feature = "plugin-log")]
+                if let Some(logger) = self.states.get::<crate::plugins::log::Logger>() {
+                    logger.log(
+                        crate::manifest::LogLevel::Error,
+                        "forge::ipc",
+                        format!("command '{cmd_name}' panicked: {panic_msg}"),
+                        None,
+                    );
+                }
                 let err = ForgeError::internal(
                     codes::HANDLER_PANIC,
                     format!("command '{cmd_name}' panicked: {panic_msg}"),
                 );
                 json_error_response(StatusCode::INTERNAL_SERVER_ERROR, &err, csp)
             }
+        };
+
+        if let Some((win, sid)) = end_stream_info {
+            let _ = win.emit(format!("__forge:stream:{sid}"), json!({ "kind": "end" }));
         }
+        response
     }
 }
 

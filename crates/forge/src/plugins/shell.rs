@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,7 @@ use crate::config::{AppConfig, ShellCommandRule};
 use crate::error::{ForgeError, codes};
 use crate::impl_forge_schema;
 use crate::sandbox::Sandbox;
+use crate::stream::Channel;
 use crate::{App, Plugin, State};
 
 const MAX_SHELL_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
@@ -53,6 +54,37 @@ impl_forge_schema!(
     }
 );
 
+/// Incremental chunk emitted by `shell.stream`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ShellStreamEvent {
+    /// `"stdout"`, `"stderr"`, or `"exit"`.
+    pub stream: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
+}
+
+impl_forge_schema!(struct ShellStreamEvent {
+    stream: String,
+    line?: String,
+    code?: i32,
+});
+
+/// Final summary returned when `shell.stream` completes or is cancelled.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ShellStreamSummary {
+    pub code: i32,
+    pub cancelled: bool,
+}
+
+impl_forge_schema!(
+    struct ShellStreamSummary {
+        code: i32,
+        cancelled: bool,
+    }
+);
+
 /// Validated, shell-free subprocess specification produced after matching `[shell.commands]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedShellCall {
@@ -62,10 +94,52 @@ pub struct ResolvedShellCall {
     pub sidecar: bool,
 }
 
-/// Seam for executing or spawning validated `[shell.commands]` rules.
+/// Seam for executing, spawning, or streaming validated `[shell.commands]` rules.
 pub trait ShellExecutor: Send + Sync + 'static {
     fn execute(&self, call: &ResolvedShellCall) -> Result<ShellOutput, ForgeError>;
     fn spawn(&self, call: &ResolvedShellCall) -> Result<u32, ForgeError>;
+    fn stream(
+        &self,
+        call: &ResolvedShellCall,
+        channel: &Channel<ShellStreamEvent>,
+    ) -> Result<ShellStreamSummary, ForgeError> {
+        let out = self.execute(call)?;
+        for line in out.stdout.lines() {
+            if channel.is_cancelled() {
+                return Ok(ShellStreamSummary {
+                    code: -1,
+                    cancelled: true,
+                });
+            }
+            let _ = channel.send(ShellStreamEvent {
+                stream: "stdout".to_string(),
+                line: Some(line.to_string()),
+                code: None,
+            });
+        }
+        for line in out.stderr.lines() {
+            if channel.is_cancelled() {
+                return Ok(ShellStreamSummary {
+                    code: -1,
+                    cancelled: true,
+                });
+            }
+            let _ = channel.send(ShellStreamEvent {
+                stream: "stderr".to_string(),
+                line: Some(line.to_string()),
+                code: None,
+            });
+        }
+        let _ = channel.send(ShellStreamEvent {
+            stream: "exit".to_string(),
+            line: None,
+            code: Some(out.code),
+        });
+        Ok(ShellStreamSummary {
+            code: out.code,
+            cancelled: false,
+        })
+    }
 }
 
 /// Default OS subprocess executor invoking `std::process::Command` directly (never `/bin/sh -c`
@@ -178,6 +252,127 @@ impl ShellExecutor for OsShellExecutor {
             let _ = child.wait();
         });
         Ok(pid)
+    }
+
+    fn stream(
+        &self,
+        call: &ResolvedShellCall,
+        channel: &Channel<ShellStreamEvent>,
+    ) -> Result<ShellStreamSummary, ForgeError> {
+        let mut child = Command::new(&call.program)
+            .args(&call.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                ForgeError::internal(
+                    codes::IO_ERROR,
+                    format!("failed to stream '{}': {e}", call.name),
+                )
+            })?;
+
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+
+        let out_chan = channel.clone();
+        let out_handle = std::thread::spawn(move || {
+            forward_lines(stdout_pipe, "stdout", &out_chan);
+        });
+        let err_chan = channel.clone();
+        let err_handle = std::thread::spawn(move || {
+            forward_lines(stderr_pipe, "stderr", &err_chan);
+        });
+
+        let deadline = Instant::now() + self.timeout;
+        let mut cancelled = false;
+        let code = loop {
+            if channel.is_cancelled() {
+                cancelled = true;
+                let _ = child.kill();
+                let _ = child.wait();
+                break -1;
+            }
+            match child.try_wait() {
+                Ok(Some(st)) => break st.code().unwrap_or(-1),
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = out_handle.join();
+                        let _ = err_handle.join();
+                        return Err(ForgeError::internal(
+                            codes::IO_ERROR,
+                            format!(
+                                "shell stream '{}' timed out after {}ms",
+                                call.name,
+                                self.timeout.as_millis()
+                            ),
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = out_handle.join();
+                    let _ = err_handle.join();
+                    return Err(ForgeError::internal(
+                        codes::IO_ERROR,
+                        format!("failed waiting on '{}': {e}", call.name),
+                    ));
+                }
+            }
+        };
+
+        let _ = out_handle.join();
+        let _ = err_handle.join();
+
+        if !cancelled {
+            let _ = channel.send(ShellStreamEvent {
+                stream: "exit".to_string(),
+                line: None,
+                code: Some(code),
+            });
+        }
+
+        Ok(ShellStreamSummary { code, cancelled })
+    }
+}
+
+fn forward_lines<R: Read>(stream: Option<R>, kind: &str, channel: &Channel<ShellStreamEvent>) {
+    let Some(reader) = stream else {
+        return;
+    };
+    let mut buf_reader = BufReader::new(reader);
+    let mut line = String::new();
+    let mut total_bytes = 0usize;
+    loop {
+        if channel.is_cancelled() {
+            break;
+        }
+        line.clear();
+        match buf_reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(n) => {
+                total_bytes = total_bytes.saturating_add(n);
+                if total_bytes > MAX_SHELL_OUTPUT_BYTES {
+                    break;
+                }
+                let trimmed = line.trim_end_matches(['\r', '\n']).to_string();
+                if channel
+                    .send(ShellStreamEvent {
+                        stream: kind.to_string(),
+                        line: Some(trimmed),
+                        code: None,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
     }
 }
 
@@ -320,6 +515,7 @@ impl Plugin for ShellPlugin {
         })
         .command_typed("shell.execute", shell_execute)
         .command_typed("shell.spawn", shell_spawn)
+        .command_typed("shell.stream", shell_stream)
     }
 }
 
@@ -464,4 +660,21 @@ async fn shell_spawn(
         .await
         .map_err(|e| ForgeError::internal(codes::APP_ERROR, format!("shell task failed: {e}")))??;
     Ok(ShellSpawnResult { pid })
+}
+
+async fn shell_stream(
+    cfg: AppConfig,
+    state: State<ShellState>,
+    channel: Channel<ShellStreamEvent>,
+    req: ShellInvokeReq,
+) -> Result<ShellStreamSummary, ForgeError> {
+    let call = resolve_shell_call(
+        &cfg.shell.commands,
+        state.explicit_sidecar_dir.as_deref(),
+        &req,
+    )?;
+    let executor = Arc::clone(&state.executor);
+    tokio::task::spawn_blocking(move || executor.stream(&call, &channel))
+        .await
+        .map_err(|e| ForgeError::internal(codes::APP_ERROR, format!("shell stream failed: {e}")))?
 }

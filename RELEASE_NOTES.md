@@ -4,6 +4,25 @@ All notable features, architectural milestones, and developer tooling updates fo
 
 ---
 
+## v0.6.0 — "Production Core" (2026-12-02)
+
+FORGE v0.6 closes the core production runtime gaps for shipping real desktop applications: SPA history fallback and RFC 9110 HTTP `Range` (`206` / `416`) static asset serving, zero-macro streaming IPC (`Channel<T>`) with `ShellPlugin` live streaming, deterministic LIFO graceful shutdown (`App::on_exit` / `ShutdownContext`), and built-in rolling-file logging & crash reporting (`LogPlugin`).
+
+### Highlights
+- **SPA History Fallback & HTTP `Range` (`206 Partial Content` / `416`)**
+  - Added `[app].spa_fallback` (`false` by default; enabled automatically in `react`, `vue`, and `svelte` starter templates) so extensionless client-side router paths serve `/index.html` with bootstrap injection while preserving `404` for missing asset files and `/__forge/*`.
+  - Upgraded `ForgeKernel` static asset serving to advertise `Accept-Ranges: bytes`, support `bytes=start-end`, `bytes=start-`, and `bytes=-suffix` ranges with seekable disk reads (`File::seek` + `Read::take`), and recognize common media MIME types (`mp4`, `webm`, `mp3`, `ogg`, `wav`, `flac`, `m4a`, `pdf`).
+- **Zero-Macro Streaming IPC (`Channel<T>`) & Live Sidecar Output**
+  - Added `Channel<T>` (`FromContext` + `TypedFromContext`) with `send`, `is_cancelled`, and race-free `cancelled().await`, backed by window-scoped `StreamRegistry` cancellation (`__forge_cancel_stream`, automatic cancel on window close & app shutdown).
+  - Added `window.forge.stream(command, payload, onMessage, opts?)` (returning `{ result, cancel }` and supporting `AbortSignal`), `ForgeStreamTypes` generation in `forge bindings`, and `HeadlessApp::invoke_stream` / `cancel_stream`.
+  - Added `shell.stream` (`ShellStreamEvent`, `ShellStreamSummary`, `ShellExecutor::stream`) to `ShellPlugin` for line-by-line `stdout`/`stderr` streaming with immediate subprocess termination on cancel.
+- **App Lifecycle & Graceful Shutdown (`on_exit` / `ShutdownContext`)**
+  - Added `App::on_exit`, `SetupContext::on_exit`, `ShutdownContext` (`state<T>()`, `config()`, `block_on(...)`), `app:before-quit` event emission on `AppHandle::quit()`, LIFO panic-contained exit hook execution, bounded 5-second Tokio runtime shutdown, and `HeadlessApp::shutdown()`.
+- **Built-in Logging (`LogPlugin`) & Crash/Panic Reporting**
+  - Added feature-gated `plugin-log` (`LogPlugin`, `State<Logger>`, `LogSink`, `RollingFileLogSink`, `MemoryLogSink`, `[logging]` config) with `log.write`, `log.recent`, `log.path`, automatic flush on shutdown, automatic logging of caught IPC handler panics, and structured `crashes/crash-<ts>.log` backtrace reports.
+
+---
+
 ## v0.5.0 — "Complete Desktop Parity & End-to-End Typed DX" (2026-11-27)
 
 FORGE v0.5 delivers full desktop UI parity across `webview` and `cef` (`Tray`, `Native Menu`, `Global Shortcuts`, and `Native OS File Drop`), adds OS Keychain credential storage (`VaultPlugin`) and strict template-validated sidecar execution (`ShellPlugin`), and upgrades `forge bindings` into a coherence-safe, zero-proc-macro Rust → TypeScript schema generator (`TsSchema` + `App::command_typed`).

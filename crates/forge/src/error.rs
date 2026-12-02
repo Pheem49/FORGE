@@ -26,6 +26,7 @@ pub mod codes {
     pub const UNSUPPORTED: &str = "FORGE_UNSUPPORTED";
     pub const DUPLICATE_WINDOW: &str = "FORGE_DUPLICATE_WINDOW";
     pub const WINDOW_NOT_FOUND: &str = "FORGE_WINDOW_NOT_FOUND";
+    pub const STREAM_CANCELLED: &str = "FORGE_STREAM_CANCELLED";
 }
 
 /// Host lifecycle, startup, and configuration errors returned by [`crate::App::run`] and [`crate::App::headless`].

@@ -83,7 +83,7 @@ If you prefer wiring FORGE manually without `forge new`, add `forge-app` to your
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "0.5", features = ["plugins", "desktop-ui"] }
+forge = { package = "forge-app", version = "0.6", features = ["plugins", "desktop-ui"] }
 ```
 
 ---
@@ -155,7 +155,7 @@ forge build --format all
 ## Documentation
 
 * [Release Notes](RELEASE_NOTES.md) · [Architecture Guide](docs/architecture.md) · [`forge.toml` Reference](docs/forge-toml.md)
-* [Multi-Window & Lifecycle](docs/windows.md) · [Native File Drop](docs/file-drop.md) · [Raw Binary IPC](docs/binary-ipc.md) · [Native Plugins](docs/plugins.md) · [Vault & Sidecar Shell](docs/vault-and-shell.md) · [Code Signing & Updater](docs/signing-and-updater.md)
+* [Multi-Window & Lifecycle](docs/windows.md) · [Native File Drop](docs/file-drop.md) · [Raw Binary IPC](docs/binary-ipc.md) · [Streaming IPC (`Channel<T>`)](docs/streaming-ipc.md) · [Lifecycle, Logging & Range Assets](docs/lifecycle-and-logging.md) · [Native Plugins](docs/plugins.md) · [Vault & Sidecar Shell](docs/vault-and-shell.md) · [Code Signing & Updater](docs/signing-and-updater.md)
 * [System Tray & Menus](docs/tray-and-menu.md) · [Single-Instance Lock](docs/single-instance.md) · [Window State](docs/window-state.md)
 * [Capability Permissions](docs/permissions.md) · [Cross-OS Bundling](docs/bundling.md) · [Chromium (`cef`) Runtime](docs/cef.md)
 * [Typed TS Bindings](docs/typed-bindings.md) · [`forge doctor`](docs/doctor.md) · [Testing & Smoke Mode](docs/testing.md) · [Releasing](docs/releasing.md)

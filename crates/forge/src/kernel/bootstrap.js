@@ -112,6 +112,120 @@
     return invoke(command, payload, meta);
   }
 
+  let streamCounter = 0;
+
+  function nextStreamId() {
+    streamCounter += 1;
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return "s_" + streamCounter + "_" + crypto.randomUUID().replace(/-/g, "");
+    }
+    return "s_" + streamCounter + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 10);
+  }
+
+  function stream(command, payload, onMessage, opts) {
+    if (typeof command !== "string" || command.length === 0) {
+      const err = new Error("Command name must be a non-empty string");
+      err.code = "FORGE_INVALID_COMMAND";
+      return {
+        result: Promise.reject(err),
+        cancel: () => Promise.resolve(false)
+      };
+    }
+    if (typeof onMessage !== "function") {
+      throw new TypeError("forge.stream(command, payload, onMessage, opts) requires a callback function");
+    }
+
+    const signal = opts && opts.signal;
+    if (signal && signal.aborted) {
+      const err = new Error("IPC stream was aborted before starting");
+      err.code = "FORGE_STREAM_CANCELLED";
+      return Object.freeze({
+        result: Promise.reject(err),
+        cancel: () => Promise.resolve(false)
+      });
+    }
+
+    const streamId = nextStreamId();
+    const eventName = "__forge:stream:" + streamId;
+    let settled = false;
+    let cancelled = false;
+
+    const unlisten = listen(eventName, (frame) => {
+      if (!frame || typeof frame !== "object") return;
+      if (frame.kind === "data") {
+        onMessage(frame.data);
+      } else if (frame.kind === "end") {
+        cleanup();
+      }
+    });
+
+    const cancel = () => {
+      if (cancelled || settled) return Promise.resolve(false);
+      cancelled = true;
+      return invoke("__forge_cancel_stream", { stream_id: streamId })
+        .then((res) => Boolean(res && res.cancelled))
+        .catch(() => false);
+    };
+
+    const onAbort = () => {
+      cancel();
+    };
+    if (signal && typeof signal.addEventListener === "function") {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    function cleanup() {
+      if (settled) return;
+      settled = true;
+      unlisten();
+      if (signal && typeof signal.removeEventListener === "function") {
+        signal.removeEventListener("abort", onAbort);
+      }
+    }
+
+    const binary = isBinaryBuffer(payload);
+    const headers = {
+      "Content-Type": binary ? "application/octet-stream" : "application/json",
+      "X-Forge-Token": TOKEN,
+      "X-Forge-Stream-Id": streamId
+    };
+    if (opts && opts.meta !== undefined) {
+      headers["X-Forge-Meta"] = "uri:" + encodeURIComponent(JSON.stringify(opts.meta));
+    }
+    const body = binary
+      ? payload
+      : JSON.stringify(payload === undefined ? null : payload);
+
+    const result = fetch("/__forge_ipc/" + encodeURIComponent(command), {
+      method: "POST",
+      headers,
+      body
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          const message = (data && data.message) || ("IPC stream failed with status " + res.status);
+          const err = new Error(message);
+          err.code = (data && data.code) || "APP_ERROR";
+          if (data && data.details !== undefined) {
+            err.details = data.details;
+          }
+          throw err;
+        }
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (ct.startsWith("application/octet-stream")) {
+          const buf = await res.arrayBuffer();
+          return new Uint8Array(buf);
+        }
+        return res.json().catch(() => null);
+      })
+      .finally(() => {
+        cleanup();
+      });
+
+    return Object.freeze({ result, cancel });
+  }
+
   function emit(event, payload) {
     return invoke("event.emit_all", { event, payload: payload === undefined ? null : payload });
   }
@@ -206,6 +320,7 @@
       window: windowApi,
       invoke,
       invokeBytes,
+      stream,
       listen,
       once,
       emit,

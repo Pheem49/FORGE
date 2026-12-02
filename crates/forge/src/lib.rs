@@ -9,6 +9,7 @@ mod runtime;
 pub(crate) mod sandbox;
 pub mod schema;
 pub mod single_instance;
+pub mod stream;
 pub(crate) mod util;
 pub mod window_state;
 
@@ -17,16 +18,20 @@ pub use tokio;
 
 pub use config::{
     AppConfig, AppMetaConfig, BundleConfig, CloseBehavior, Config, DevConfig, ExportedCommand,
-    MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig, NamedTsType, PermissionMode,
-    PermissionsConfig, RuntimeConfig, RuntimeKind, ShellCommandRule, ShellConfig, SubmenuConfig,
-    TrayConfig, UpdaterConfig, WindowConfig, WindowPermissionOverride, WindowsSignConfig,
+    LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig, NamedTsType,
+    PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind, ShellCommandRule, ShellConfig,
+    SubmenuConfig, TrayConfig, UpdaterConfig, WindowConfig, WindowPermissionOverride,
+    WindowsSignConfig,
 };
 pub use error::{Error, ErrorKind, ForgeError, Result, codes};
-pub use handler::{CommandHandler, FromContext, Meta, RawBytes, State, TypedCommandHandler};
+pub use handler::{
+    CommandHandler, FromContext, Meta, RawBytes, State, TypedCommandHandler, TypedFromContext,
+};
 pub use headless::{HeadlessApp, RawResponse};
 pub use runtime::{AppHandle, WindowHandle, WindowOptions};
 pub use schema::TsSchema;
 pub use single_instance::{AcquireOutcome, SecondInstancePayload, SingleInstanceGuard};
+pub use stream::Channel;
 pub use window_state::{MonitorBounds, SavedWindowGeometry, WindowStateStore};
 
 use std::collections::HashMap;
@@ -40,10 +45,48 @@ use runtime::{HostCommand, ProcessDisposition, WindowRegistry};
 
 type SetupHook = Box<dyn FnOnce(&mut SetupContext) -> Result<()> + Send + 'static>;
 type ConfigHook = Box<dyn FnOnce(&mut Config) + Send + 'static>;
+pub(crate) type ExitHook = Box<dyn FnOnce(&ShutdownContext) + Send + 'static>;
+
+struct BuiltKernel {
+    kernel: Arc<ForgeKernel>,
+    commands_rx: tokio::sync::mpsc::UnboundedReceiver<HostCommand>,
+    exit_hooks: Vec<ExitHook>,
+    exported_list: Vec<ExportedCommand>,
+}
 
 /// Extension trait for grouping state initialization and commands into reusable modules.
 pub trait Plugin {
     fn apply(self, app: App) -> App;
+}
+
+/// Context passed to [`App::on_exit`] and [`SetupContext::on_exit`] hooks during graceful shutdown,
+/// after the native GUI event loop has exited and before FORGE's Tokio runtime is dropped.
+pub struct ShutdownContext<'a> {
+    states: &'a StateMap,
+    config: &'a Config,
+    tokio_handle: &'a tokio::runtime::Handle,
+}
+
+impl<'a> ShutdownContext<'a> {
+    /// Looks up a previously registered shared state `T` (if present).
+    pub fn state<T: Send + Sync + 'static>(&self) -> Option<State<T>> {
+        self.states.get::<T>().map(State::from_arc)
+    }
+
+    /// Returns a read-only reference to the resolved [`Config`].
+    pub fn config(&self) -> &Config {
+        self.config
+    }
+
+    /// Blocks on an async cleanup future using FORGE's still-active Tokio runtime.
+    pub fn block_on<F: Future>(&self, fut: F) -> F::Output {
+        match tokio::runtime::Handle::try_current() {
+            Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+                tokio::task::block_in_place(|| self.tokio_handle.block_on(fut))
+            }
+            _ => self.tokio_handle.block_on(fut),
+        }
+    }
 }
 
 /// Context passed exclusively to [`App::setup`] hooks inside the primary host process.
@@ -54,12 +97,21 @@ pub struct SetupContext<'a> {
     app_handle: AppHandle,
     window: WindowHandle,
     tokio_handle: &'a tokio::runtime::Handle,
+    exit_hooks: &'a mut Vec<ExitHook>,
 }
 
 impl<'a> SetupContext<'a> {
     /// Registers shared application state `T` accessible to handlers via [`State<T>`].
     pub fn insert_state<T: Send + Sync + 'static>(&mut self, state: T) {
         self.states.insert(state);
+    }
+
+    /// Registers a graceful shutdown hook invoked in LIFO order after the GUI event loop exits.
+    pub fn on_exit<F>(&mut self, hook: F)
+    where
+        F: FnOnce(&ShutdownContext) + Send + 'static,
+    {
+        self.exit_hooks.push(Box::new(hook));
     }
 
     /// Returns a read-only reference to the resolved [`Config`].
@@ -97,6 +149,7 @@ pub struct App {
     root_dir: PathBuf,
     config_hooks: Vec<ConfigHook>,
     setup_hooks: Vec<SetupHook>,
+    exit_hooks: Vec<ExitHook>,
     commands: Vec<(&'static str, Arc<dyn ErasedCommand>)>,
 }
 
@@ -121,6 +174,7 @@ impl App {
             root_dir: root.into(),
             config_hooks: Vec::new(),
             setup_hooks: Vec::new(),
+            exit_hooks: Vec::new(),
             commands: Vec::new(),
         }
     }
@@ -145,6 +199,16 @@ impl App {
         F: FnOnce(&mut SetupContext) -> Result<()> + Send + 'static,
     {
         self.setup_hooks.push(Box::new(hook));
+        self
+    }
+
+    /// Registers a graceful shutdown hook executed in LIFO order after the desktop event loop
+    /// terminates (and before FORGE's Tokio runtime shuts down).
+    pub fn on_exit<F>(mut self, hook: F) -> Self
+    where
+        F: FnOnce(&ShutdownContext) + Send + 'static,
+    {
+        self.exit_hooks.push(Box::new(hook));
         self
     }
 
@@ -194,8 +258,12 @@ impl App {
         }
 
         let tokio_rt = build_tokio_runtime()?;
-        let (kernel, commands_rx, exported_list) =
-            self.build_kernel(tokio_rt.handle().clone(), false, export_path.is_some())?;
+        let BuiltKernel {
+            kernel,
+            commands_rx,
+            exit_hooks,
+            exported_list,
+        } = self.build_kernel(tokio_rt.handle().clone(), false, export_path.is_some())?;
 
         if let Some(dest) = export_path {
             write_exported_commands(&dest, &exported_list)?;
@@ -234,7 +302,8 @@ impl App {
             )? {
                 AcquireOutcome::Primary(guard) => Some(guard),
                 AcquireOutcome::SecondaryForwarded => {
-                    drop(tokio_rt);
+                    run_exit_hooks(&kernel, exit_hooks);
+                    tokio_rt.shutdown_timeout(std::time::Duration::from_secs(5));
                     return Ok(());
                 }
             }
@@ -242,8 +311,9 @@ impl App {
             None
         };
 
-        let res = runtime::run_host(active_kind, kernel, commands_rx);
-        drop(tokio_rt);
+        let res = runtime::run_host(active_kind, Arc::clone(&kernel), commands_rx);
+        run_exit_hooks(&kernel, exit_hooks);
+        tokio_rt.shutdown_timeout(std::time::Duration::from_secs(5));
         res
     }
 
@@ -256,12 +326,16 @@ impl App {
                 (rt.handle().clone(), Some(rt))
             }
         };
-        let (kernel, commands_rx, exported_list) =
-            self.build_kernel(handle, true, export_path.is_some())?;
+        let BuiltKernel {
+            kernel,
+            commands_rx,
+            exit_hooks,
+            exported_list,
+        } = self.build_kernel(handle, true, export_path.is_some())?;
         if let Some(path) = &export_path {
             write_exported_commands(path, &exported_list)?;
         }
-        Ok(HeadlessApp::new(kernel, commands_rx, owned_rt))
+        Ok(HeadlessApp::new(kernel, commands_rx, exit_hooks, owned_rt))
     }
 
     /// Returns the sorted list of registered commands (both user/plugin commands and built-ins)
@@ -295,11 +369,7 @@ impl App {
         tokio_handle: tokio::runtime::Handle,
         is_headless: bool,
         exporting_commands: bool,
-    ) -> Result<(
-        Arc<ForgeKernel>,
-        tokio::sync::mpsc::UnboundedReceiver<HostCommand>,
-        Vec<ExportedCommand>,
-    )> {
+    ) -> Result<BuiltKernel> {
         let mut config = Config::load_from_root(&self.root_dir)?;
         for hook in self.config_hooks {
             hook(&mut config);
@@ -362,6 +432,7 @@ impl App {
         };
 
         let mut states = StateMap::default();
+        let mut exit_hooks = self.exit_hooks;
         {
             let _enter = tokio_handle.enter();
             let mut setup_ctx = SetupContext {
@@ -370,6 +441,7 @@ impl App {
                 app_handle,
                 window: main_window,
                 tokio_handle: &tokio_handle,
+                exit_hooks: &mut exit_hooks,
             };
             for hook in self.setup_hooks {
                 hook(&mut setup_ctx)?;
@@ -398,7 +470,26 @@ impl App {
             tokio_handle,
         )?;
 
-        Ok((Arc::new(kernel), commands_rx, exported_list))
+        Ok(BuiltKernel {
+            kernel: Arc::new(kernel),
+            commands_rx,
+            exit_hooks,
+            exported_list,
+        })
+    }
+}
+
+pub(crate) fn run_exit_hooks(kernel: &ForgeKernel, exit_hooks: Vec<ExitHook>) {
+    kernel.streams.cancel_all();
+    let ctx = ShutdownContext {
+        states: &kernel.states,
+        config: &kernel.config,
+        tokio_handle: &kernel.tokio_handle,
+    };
+    for hook in exit_hooks.into_iter().rev() {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            hook(&ctx);
+        }));
     }
 }
 
@@ -415,6 +506,7 @@ fn build_exported_commands(
                 builtin: !user_set.contains(name),
                 payload_ts: schema.as_ref().map(|s| s.payload_ts.clone()),
                 result_ts: schema.as_ref().map(|s| s.result_ts.clone()),
+                stream_item_ts: schema.as_ref().and_then(|s| s.stream_item_ts.clone()),
                 types: schema.map(|s| s.types).unwrap_or_default(),
             }
         })

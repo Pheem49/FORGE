@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use crate::ExitHook;
 use crate::config::{Config, MenuConfig, TrayConfig};
 use crate::error::{ErrorKind, ForgeError, codes};
 use crate::kernel::ForgeKernel;
@@ -34,6 +35,7 @@ impl RawResponse {
 pub struct HeadlessApp {
     kernel: Arc<ForgeKernel>,
     commands_rx: Mutex<mpsc::UnboundedReceiver<HostCommand>>,
+    exit_hooks: Mutex<Vec<ExitHook>>,
     emitted_events: Mutex<Vec<(String, Value)>>,
     window_events: Mutex<HashMap<String, Vec<(String, Value)>>>,
     closed: Mutex<bool>,
@@ -44,16 +46,29 @@ impl HeadlessApp {
     pub(crate) fn new(
         kernel: Arc<ForgeKernel>,
         commands_rx: mpsc::UnboundedReceiver<HostCommand>,
+        exit_hooks: Vec<ExitHook>,
         owned_runtime: Option<tokio::runtime::Runtime>,
     ) -> Self {
         Self {
             kernel,
             commands_rx: Mutex::new(commands_rx),
+            exit_hooks: Mutex::new(exit_hooks),
             emitted_events: Mutex::new(Vec::new()),
             window_events: Mutex::new(HashMap::new()),
             closed: Mutex::new(false),
             _owned_runtime: owned_runtime,
         }
+    }
+
+    /// Executes FORGE's graceful shutdown sequence (cancels active streams and runs all
+    /// `App::on_exit` / `SetupContext::on_exit` hooks in LIFO order) deterministically.
+    pub fn shutdown(self) {
+        let hooks = self
+            .exit_hooks
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default();
+        crate::run_exit_hooks(&self.kernel, hooks);
     }
 
     pub fn config(&self) -> &Config {
@@ -189,12 +204,123 @@ impl HeadlessApp {
             .await
     }
 
+    /// Invokes a streaming command (`Channel<Item>`) from `"main"` and returns `(chunks, result)`.
+    pub async fn invoke_stream<P, Item, R>(
+        &self,
+        cmd: &str,
+        payload: P,
+    ) -> (Vec<Item>, Result<R, ForgeError>)
+    where
+        P: Serialize,
+        Item: DeserializeOwned,
+        R: DeserializeOwned,
+    {
+        let stream_id = format!(
+            "headless-stream-{}",
+            crate::util::random_hex_token::<8>().unwrap_or_else(|_| "0".into())
+        );
+        self.invoke_stream_with_id("main", &stream_id, cmd, payload)
+            .await
+    }
+
+    /// Invokes a streaming command with an explicit `stream_id` and `window_label`, returning `(chunks, result)`.
+    pub async fn invoke_stream_with_id<P, Item, R>(
+        &self,
+        window_label: &str,
+        stream_id: &str,
+        cmd: &str,
+        payload: P,
+    ) -> (Vec<Item>, Result<R, ForgeError>)
+    where
+        P: Serialize,
+        Item: DeserializeOwned,
+        R: DeserializeOwned,
+    {
+        let body = match serde_json::to_vec(&payload) {
+            Ok(b) => b,
+            Err(e) => {
+                return (
+                    Vec::new(),
+                    Err(ForgeError::bad_request(
+                        codes::INVALID_PAYLOAD,
+                        format!("failed to serialize payload: {e}"),
+                    )),
+                );
+            }
+        };
+
+        let raw_res = self
+            .invoke_ipc_raw_with_stream(
+                window_label,
+                cmd,
+                "application/json",
+                None,
+                Some(stream_id),
+                body,
+            )
+            .await;
+
+        let stream_event = format!("__forge:stream:{stream_id}");
+        let mut items = Vec::new();
+        for (ev, val) in self.take_emitted_events_for(window_label) {
+            if ev == stream_event
+                && val.get("kind").and_then(Value::as_str) == Some("data")
+                && let Some(data) = val.get("data")
+                && let Ok(parsed) = serde_json::from_value::<Item>(data.clone())
+            {
+                items.push(parsed);
+            }
+        }
+
+        let result = raw_res.and_then(|raw| {
+            serde_json::from_slice::<R>(&raw).map_err(|e| {
+                ForgeError::new(
+                    codes::DESERIALIZE_ERROR,
+                    format!("failed to deserialize command response: {e}"),
+                )
+            })
+        });
+        (items, result)
+    }
+
+    /// Sends `__forge_cancel_stream` for `stream_id` originating from `window_label`.
+    pub async fn cancel_stream(
+        &self,
+        window_label: &str,
+        stream_id: &str,
+    ) -> Result<bool, ForgeError> {
+        let reply: Value = self
+            .invoke_as(
+                window_label,
+                "__forge_cancel_stream",
+                serde_json::json!({ "stream_id": stream_id }),
+            )
+            .await?;
+        Ok(reply
+            .get("cancelled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false))
+    }
+
     async fn invoke_ipc_raw(
         &self,
         window_label: &str,
         cmd: &str,
         content_type: &'static str,
         x_forge_meta: Option<&str>,
+        body: Vec<u8>,
+    ) -> Result<Vec<u8>, ForgeError> {
+        self.invoke_ipc_raw_with_stream(window_label, cmd, content_type, x_forge_meta, None, body)
+            .await
+    }
+
+    async fn invoke_ipc_raw_with_stream(
+        &self,
+        window_label: &str,
+        cmd: &str,
+        content_type: &'static str,
+        x_forge_meta: Option<&str>,
+        x_forge_stream_id: Option<&str>,
         body: Vec<u8>,
     ) -> Result<Vec<u8>, ForgeError> {
         let uri: Uri = format!(
@@ -217,6 +343,17 @@ impl HeadlessApp {
                 "x-forge-meta",
                 HeaderValue::from_str(meta_val).map_err(|e| {
                     ForgeError::bad_request(codes::INVALID_PAYLOAD, format!("invalid meta: {e}"))
+                })?,
+            );
+        }
+        if let Some(stream_id) = x_forge_stream_id {
+            headers.insert(
+                "x-forge-stream-id",
+                HeaderValue::from_str(stream_id).map_err(|e| {
+                    ForgeError::bad_request(
+                        codes::INVALID_PAYLOAD,
+                        format!("invalid stream id: {e}"),
+                    )
                 })?,
             );
         }
