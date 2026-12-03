@@ -53,6 +53,7 @@ export const FORGE_VERSION = readWorkspacePackageField(cargoTomlRaw, "version", 
 export const FORGE_MSRV = `${readWorkspacePackageField(cargoTomlRaw, "rust-version", "1.92")}+`;
 export const GITHUB_URL = "https://github.com/Pheem49/FORGE";
 export const CRATES_URL = "https://crates.io/crates/forge-app";
+export const CRATES_CLI_URL = "https://crates.io/crates/forge-app-cli";
 
 export const INSTALL_TABS: InstallTab[] = [
   {

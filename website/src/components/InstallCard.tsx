@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Check, Copy, Terminal } from "lucide-react";
-import { INSTALL_TABS } from "../data/forgeData";
+import { Check, Copy, ExternalLink, Terminal } from "lucide-react";
+import { CRATES_CLI_URL, CRATES_URL, INSTALL_TABS } from "../data/forgeData";
 
 export function InstallCard() {
   const [activeId, setActiveId] = useState(INSTALL_TABS[0].id);
@@ -26,6 +26,27 @@ export function InstallCard() {
             <div className="install-heading">
               <Terminal size={20} style={{ color: "var(--accent-forge)" }} />
               <span>Install &amp; Create a Project</span>
+            </div>
+
+            <div className="install-crates-links">
+              <a
+                href={CRATES_CLI_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="crates-pill"
+              >
+                <span>forge-app-cli on crates.io</span>
+                <ExternalLink size={13} />
+              </a>
+              <a
+                href={CRATES_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="crates-pill"
+              >
+                <span>forge-app</span>
+                <ExternalLink size={13} />
+              </a>
             </div>
           </div>
 

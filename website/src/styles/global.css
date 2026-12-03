@@ -474,6 +474,31 @@ kbd {
   font-weight: 600;
 }
 
+.install-crates-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crates-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-code);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.crates-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-forge);
+}
+
 .tab-strip {
   display: flex;
   flex-wrap: wrap;
