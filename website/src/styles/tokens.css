@@ -1,0 +1,83 @@
+:root {
+  --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --max-width: 1180px;
+  --nav-height: 64px;
+}
+
+:root[data-theme="dark"] {
+  --bg-canvas: #0c0e12;
+  --bg-surface: #13161d;
+  --bg-elevated: #1a1f29;
+  --bg-code: #0f1218;
+  --bg-nav: rgba(12, 14, 18, 0.86);
+
+  --text-primary: #f1f3f7;
+  --text-secondary: #9aa3b2;
+  --text-muted: #6c7585;
+
+  --border-subtle: #232936;
+  --border-strong: #323a4b;
+
+  --accent-forge: #f26d21;
+  --accent-forge-hover: #ff7e36;
+  --accent-forge-soft: rgba(242, 109, 33, 0.14);
+
+  --accent-webview: #38bdf8;
+  --accent-webview-soft: rgba(56, 189, 248, 0.14);
+
+  --accent-success: #34d399;
+  --grid-line: rgba(255, 255, 255, 0.04);
+  --hero-glow-left: rgba(242, 109, 33, 0.12);
+  --hero-glow-right: rgba(56, 189, 248, 0.12);
+
+  /* Syntax highlighting (dark) */
+  --syn-keyword: #ff8b52;
+  --syn-string: #7ee787;
+  --syn-function: #79c0ff;
+  --syn-type: #d2a8ff;
+  --syn-number: #f2cc60;
+  --syn-comment: #6e7b8f;
+  --syn-attr: #56d4dd;
+}
+
+:root[data-theme="light"] {
+  --bg-canvas: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eef1f6;
+  --bg-code: #f1f4f8;
+  --bg-nav: rgba(247, 248, 250, 0.88);
+
+  --text-primary: #111622;
+  --text-secondary: #4a5468;
+  --text-muted: #707b90;
+
+  --border-subtle: #dde2ec;
+  --border-strong: #c5cddc;
+
+  --accent-forge: #d95712;
+  --accent-forge-hover: #bf490b;
+  --accent-forge-soft: rgba(217, 87, 18, 0.11);
+
+  --accent-webview: #0284c7;
+  --accent-webview-soft: rgba(2, 132, 199, 0.11);
+
+  --accent-success: #059669;
+  --grid-line: rgba(17, 22, 34, 0.045);
+  --hero-glow-left: rgba(217, 87, 18, 0.08);
+  --hero-glow-right: rgba(2, 132, 199, 0.08);
+
+  /* Syntax highlighting (light) */
+  --syn-keyword: #c2410c;
+  --syn-string: #15803d;
+  --syn-function: #0369a1;
+  --syn-type: #7e22ce;
+  --syn-number: #a16207;
+  --syn-comment: #768399;
+  --syn-attr: #0f766e;
+}

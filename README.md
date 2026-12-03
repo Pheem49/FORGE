@@ -1,3 +1,5 @@
+<img src="docs/assets/forge-logo.svg" width="64" alt="FORGE Logo" />
+
 # FORGE
 
 **Write once. Choose your runtime. Ship anywhere.**
@@ -154,7 +156,7 @@ forge build --format all
 
 ## Documentation
 
-* [Release Notes](RELEASE_NOTES.md) · [Architecture Guide](docs/architecture.md) · [`forge.toml` Reference](docs/forge-toml.md)
+* [Getting Started](docs/getting-started.md) · [Release Notes](RELEASE_NOTES.md) · [Architecture Guide](docs/architecture.md) · [`forge.toml` Reference](docs/forge-toml.md)
 * [Multi-Window & Lifecycle](docs/windows.md) · [Desktop Polish (Theme, Context Menu, Screen)](docs/desktop-polish.md) · [Native File Drop](docs/file-drop.md) · [Raw Binary IPC](docs/binary-ipc.md) · [Streaming IPC (`Channel<T>`)](docs/streaming-ipc.md) · [Lifecycle, Logging & Range Assets](docs/lifecycle-and-logging.md) · [Native Plugins](docs/plugins.md) · [Store, Autostart & HTTP](docs/store-autostart-http.md) · [Vault & Sidecar Shell](docs/vault-and-shell.md) · [Code Signing & Updater](docs/signing-and-updater.md)
 * [System Tray & Menus](docs/tray-and-menu.md) · [Single-Instance Lock](docs/single-instance.md) · [Window State](docs/window-state.md)
 * [Capability Permissions](docs/permissions.md) · [Cross-OS Bundling](docs/bundling.md) · [Cross-OS Verification, MSI & Universal](docs/cross-os-verification.md) · [Chromium (`cef`) Runtime](docs/cef.md)

@@ -15,3 +15,8 @@
 # Local AI agent skill caches
 /.agents/
 /skills-lock.json
+
+# Website dependencies & build cache
+/website/node_modules/
+*.tsbuildinfo
+
