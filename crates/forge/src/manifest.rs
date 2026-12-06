@@ -198,13 +198,31 @@ pub struct RuntimeConfig {
     pub default: RuntimeKind,
 }
 
-/// Optional frontend dev-server settings (`[dev]` in `forge.toml`) for Vite / React / Vue / Svelte HMR.
+/// Optional frontend dev-server and Rust auto-rebuild settings (`[dev]` in `forge.toml`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DevConfig {
     pub url: Option<String>,
     pub before_dev_command: Option<String>,
     pub before_build_command: Option<String>,
+    /// Seconds to wait for `[dev].url` to accept TCP connections (defaults to `20`).
+    pub dev_timeout_secs: Option<u64>,
+    /// Paths watched by `forge dev` for Rust auto-rebuild (defaults to `src`, `Cargo.toml`, `Cargo.lock`, `forge.toml`).
+    #[serde(default)]
+    pub watch_paths: Vec<String>,
+    /// Directory names or path segments ignored by the Rust watcher (merged with built-in ignores).
+    #[serde(default)]
+    pub ignore_paths: Vec<String>,
+}
+
+/// Opt-in local filesystem scope for `window.forge.convertFileSrc()` (`/__forge_asset/*`).
+/// Empty `scope` denies all local asset streaming requests by default unless granted dynamically
+/// at runtime via `AppHandle::allow_asset_file` or `AppHandle::allow_asset_dir`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AssetsConfig {
+    #[serde(default)]
+    pub scope: Vec<String>,
 }
 
 /// Declarative menu item inside `[tray].menu` or `[[menu.submenu]].items`.
@@ -583,6 +601,7 @@ pub struct Manifest {
     pub windows: BTreeMap<String, WindowConfig>,
     pub runtime: RuntimeConfig,
     pub dev: DevConfig,
+    pub assets: AssetsConfig,
     pub permissions: PermissionsConfig,
     pub tray: Option<TrayConfig>,
     pub menu: Option<MenuConfig>,

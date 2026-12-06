@@ -10,11 +10,11 @@ use tar::Archive;
 
 use crate::error::{Error, Result};
 pub use crate::manifest::{
-    AppMetaConfig, BundleConfig, CloseBehavior, DevConfig, DisplayInfo, ExportedCommand,
-    HttpConfig, LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig,
-    NamedTsType, PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind, ShellCommandRule,
-    ShellConfig, SubmenuConfig, Theme, ThemePreference, TrayConfig, UpdaterConfig, WindowConfig,
-    WindowPermissionOverride, WindowsSignConfig,
+    AppMetaConfig, AssetsConfig, BundleConfig, CloseBehavior, DevConfig, DisplayInfo,
+    ExportedCommand, HttpConfig, LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig,
+    MenuItemConfig, NamedTsType, PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind,
+    ShellCommandRule, ShellConfig, SubmenuConfig, Theme, ThemePreference, TrayConfig,
+    UpdaterConfig, WindowConfig, WindowPermissionOverride, WindowsSignConfig,
 };
 
 /// Resolved configuration for a FORGE application.
@@ -26,6 +26,7 @@ pub struct Config {
     pub windows: BTreeMap<String, WindowConfig>,
     pub runtime: RuntimeConfig,
     pub dev: DevConfig,
+    pub assets: AssetsConfig,
     pub permissions: PermissionsConfig,
     pub tray: Option<TrayConfig>,
     pub menu: Option<MenuConfig>,
@@ -48,6 +49,7 @@ impl From<Manifest> for Config {
             windows: m.windows,
             runtime: m.runtime,
             dev: m.dev,
+            assets: m.assets,
             permissions: m.permissions,
             tray: m.tray,
             menu: m.menu,

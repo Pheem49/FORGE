@@ -39,6 +39,9 @@ fn main() -> ExitCode {
             manifest_path,
             runtime,
             release,
+            no_watch,
+            no_before_dev,
+            app_args,
         } => {
             let provisioner = CachedCefProvisioner::default();
             let runner = OsProcessRunner;
@@ -47,6 +50,9 @@ fn main() -> ExitCode {
                     manifest_path,
                     runtime_override: runtime,
                     release,
+                    watch: !no_watch,
+                    run_before_dev: !no_before_dev,
+                    app_args,
                 },
                 &provisioner,
                 &runner,

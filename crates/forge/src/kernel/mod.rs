@@ -1,3 +1,4 @@
+pub(crate) mod asset_scope;
 pub(crate) mod assets;
 mod bootstrap;
 pub(crate) mod builtins;
@@ -16,6 +17,7 @@ use ::http::StatusCode;
 #[cfg(any(feature = "webview", feature = "cef"))]
 use tokio::task::AbortHandle;
 
+use self::asset_scope::AssetScope;
 use self::permissions::PermissionPolicy;
 use crate::config::{Config, unpack_tar_gz_assets};
 use crate::error::{Error, Result};
@@ -30,6 +32,7 @@ include!(concat!(env!("OUT_DIR"), "/embedded_assets.rs"));
 pub(crate) struct ForgeKernel {
     pub(crate) config: Arc<Config>,
     pub(crate) canonical_assets_root: Option<PathBuf>,
+    pub(crate) asset_scope: Arc<AssetScope>,
     pub(crate) states: Arc<StateMap>,
     pub(crate) commands: HashMap<&'static str, Arc<dyn ErasedCommand>>,
     pub(crate) permissions: PermissionPolicy,
@@ -137,10 +140,12 @@ impl ForgeKernel {
 
         let launch_token = crate::util::random_hex_token::<32>()?;
         let streams = registry.streams();
+        let asset_scope = registry.asset_scope();
 
         Ok(Self {
             config: Arc::new(config),
             canonical_assets_root,
+            asset_scope,
             states: Arc::new(states),
             commands,
             permissions,
@@ -184,6 +189,10 @@ impl ForgeKernel {
         if let Some(encoded_cmd) = raw_path.strip_prefix("/__forge_ipc/") {
             let encoded_cmd = encoded_cmd.to_owned();
             return self.handle_ipc(&encoded_cmd, req).await;
+        }
+
+        if let Some(encoded_path) = raw_path.strip_prefix("/__forge_asset/") {
+            return self.serve_scoped_asset(&req.method, encoded_path, &req.headers);
         }
 
         #[cfg(feature = "dev-tools")]

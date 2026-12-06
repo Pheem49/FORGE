@@ -6,7 +6,9 @@ use http::header::RANGE;
 use http::{HeaderMap, Method, StatusCode};
 
 use super::ForgeKernel;
-use super::http::{build_asset_response, plain_response, range_not_satisfiable_response};
+use super::http::{
+    SCOPED_ASSET_CSP, build_asset_response, plain_response, range_not_satisfiable_response,
+};
 use crate::runtime::ProtocolResponse;
 
 const BOOTSTRAP_TAG: &str = r#"<script src="/__forge/bootstrap.js"></script>"#;
@@ -95,6 +97,41 @@ impl ForgeKernel {
             }
             AssetSource::Disk(path) => serve_disk_file(method, mime, &path, range_header, csp),
         }
+    }
+
+    /// Serves a local file authorized by [`AssetScope`] (`/__forge_asset/<encoded-path>`).
+    ///
+    /// Supports RFC 9110 `Range` (`206`/`416`) streaming for `<video>`/`<audio>`/`<img>`,
+    /// never injects `bootstrap.js`, and enforces `SCOPED_ASSET_CSP` (`default-src 'none'; sandbox`).
+    pub(super) fn serve_scoped_asset(
+        &self,
+        method: &Method,
+        encoded_path: &str,
+        req_headers: &HeaderMap,
+    ) -> ProtocolResponse {
+        if *method != Method::GET && *method != Method::HEAD {
+            return plain_response(
+                StatusCode::METHOD_NOT_ALLOWED,
+                b"Method Not Allowed".to_vec(),
+                SCOPED_ASSET_CSP,
+            );
+        }
+
+        let canon_path = match self.asset_scope.resolve(encoded_path) {
+            Ok(p) => p,
+            Err(status) => {
+                let msg = match status {
+                    StatusCode::BAD_REQUEST => b"Bad Request".to_vec(),
+                    StatusCode::NOT_FOUND => b"Not Found".to_vec(),
+                    _ => b"Forbidden".to_vec(),
+                };
+                return plain_response(status, msg, SCOPED_ASSET_CSP);
+            }
+        };
+
+        let mime = detect_mime(&canon_path.to_string_lossy());
+        let range_header = req_headers.get(RANGE).and_then(|v| v.to_str().ok());
+        serve_disk_file(method, mime, &canon_path, range_header, SCOPED_ASSET_CSP)
     }
 
     fn locate_asset(&self, clean_rel: &str) -> Result<Option<AssetSource<'_>>, StatusCode> {
@@ -365,6 +402,8 @@ pub(super) fn detect_mime(rel_path: &str) -> &'static str {
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
+        Some("avif") => "image/avif",
+        Some("bmp") => "image/bmp",
         Some("ico") => "image/x-icon",
         Some("woff2") => "font/woff2",
         Some("woff") => "font/woff",
@@ -372,12 +411,14 @@ pub(super) fn detect_mime(rel_path: &str) -> &'static str {
         Some("wasm") => "application/wasm",
         Some("txt") => "text/plain; charset=utf-8",
         Some("pdf") => "application/pdf",
-        Some("mp4") => "video/mp4",
+        Some("mp4" | "m4v") => "video/mp4",
         Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
         Some("ogg") => "audio/ogg",
         Some("mp3") => "audio/mpeg",
         Some("wav") => "audio/wav",
         Some("flac") => "audio/flac",
+        Some("aac") => "audio/aac",
         Some("m4a") => "audio/mp4",
         _ => "application/octet-stream",
     }

@@ -139,7 +139,7 @@ pub enum Commands {
         #[arg(long)]
         forge_path: Option<PathBuf>,
     },
-    /// Run a FORGE project in live development mode (`Hot Reload` & dev proxy)
+    /// Run a FORGE project in live development mode (`Hot Reload`, Rust auto-rebuild & dev proxy)
     Dev {
         /// Optional path to `forge.toml` (defaults to `./forge.toml`)
         #[arg(long)]
@@ -152,6 +152,18 @@ pub enum Commands {
         /// Build and run in Cargo `--release` mode
         #[arg(long)]
         release: bool,
+
+        /// Disable automatic Rust rebuild/restart when `.rs`, `Cargo.toml`, or `forge.toml` change
+        #[arg(long)]
+        no_watch: bool,
+
+        /// Skip spawning `[dev].before_dev_command` (e.g. when your frontend dev server is already running)
+        #[arg(long)]
+        no_before_dev: bool,
+
+        /// Extra arguments forwarded to the application binary (`cargo run -- <ARGS>`)
+        #[arg(last = true)]
+        app_args: Vec<String>,
     },
     /// Compile a release binary with embedded UI assets and package distributable bundles
     Build {

@@ -4,6 +4,18 @@ Notable milestones for **FORGE** (*Write once. Choose your runtime. Ship anywher
 
 ---
 
+## v1.1.0 — Rust Auto-Rebuild, Scoped Local Assets & `@forge-app/api` (2026-12-06)
+- **Rust Auto-Rebuild & Dev Server Lifecycle Hardening (`forge dev`):**
+  - Added automatic Rust source watching (`src/`, `Cargo.toml`, `Cargo.lock`, `forge.toml` with 250ms debounce) that rebuilds and restarts the desktop binary **without restarting Vite**, recovering automatically from compile errors (`docs/dev-workflow.md`).
+  - Added `--no-watch`, `--no-before-dev`, `-- <APP_ARGS>...` pass-through, `[dev].dev_timeout_secs`, `[dev].watch_paths`, `[dev].ignore_paths`, and fail-fast detection when `before_dev_command` exits early.
+  - Fixed `forge dev` background process orphaning and Vite `Error: read EIO` by detaching `stdin` (`Stdio::null()`), isolating `before_dev_command` in its own Unix process group (`.process_group(0)`) with `SIGTERM` → `SIGKILL` teardown + `SignalGuard` (`SIGINT`/`SIGTERM`), and adding Windows `taskkill /T /F` process-tree cleanup.
+- **Scoped Local File Streaming (`convertFileSrc` / `/__forge_asset/*`):**
+  - Added `window.forge.convertFileSrc(path)` and `/__forge_asset/*` with RFC 9110 `Range` (`206`/`416`) seeking for `<video>`, `<audio>`, `<img>`, and PDFs across both `webview` and `cef` (and in `forge dev` proxy mode).
+  - Enforced deny-by-default security via `[assets].scope` (`$APP_DATA`, `$PICTURES`, `$VIDEOS`, etc.), dynamic `AppHandle::allow_asset_file` / `allow_asset_dir`, canonical symlink/traversal confinement, `default-src 'none'; sandbox` CSP, and zero bootstrap injection (`docs/local-assets.md`).
+- **TypeScript / JavaScript SDK (`@forge-app/api`):**
+  - Added zero-runtime-dependency `packages/api` (`@forge-app/api`) with ESM/CJS/`.d.ts` subpath exports (`.`, `/window`, `/screen`, `/plugins`, `/testing`), Vitest/Jest mocking helpers (`mockForgeIPC`, `emitMockEvent`), and automatic `declare module "@forge-app/api"` augmentation from `forge bindings` (`docs/js-api.md`).
+- **Website & Getting Started Guide:** Added the FORGE documentation site (`website/`), GitHub Pages deployment workflow, project logo, `docs/getting-started.md`, and direct `crates.io` install links.
+
 ## v1.0.0 — General Availability (2026-12-02)
 First SemVer-stable GA release (MSRV Rust `1.92+`):
 - **Dual-Runtime Parity (`webview` + Chromium 156 `cef`):** Multi-window, `on_close`, unified `[data-forge-drag-region]`, Dark/Light Theme, Native Context Menus, Screen API, System Tray, Native Menus, Global Shortcuts, Native File Drop, Single-Instance Lock, Window State, SPA `spa_fallback`, and HTTP `Range` (`206`/`416`).

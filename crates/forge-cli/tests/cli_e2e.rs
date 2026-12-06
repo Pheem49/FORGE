@@ -112,8 +112,7 @@ fn scaffolds_vanilla_and_react_projects_and_orchestrates_dev_runs() {
     run_dev(
         &DevOptions {
             manifest_path: Some(app_dir.join("forge.toml")),
-            runtime_override: None,
-            release: false,
+            ..DevOptions::default()
         },
         &provisioner,
         &runner,
@@ -146,8 +145,8 @@ fn scaffolds_vanilla_and_react_projects_and_orchestrates_dev_runs() {
     run_dev(
         &DevOptions {
             manifest_path: Some(react_dir.join("forge.toml")),
-            runtime_override: None,
-            release: false,
+            app_args: vec!["--verbose".to_string()],
+            ..DevOptions::default()
         },
         &provisioner,
         &runner,
@@ -158,6 +157,10 @@ fn scaffolds_vanilla_and_react_projects_and_orchestrates_dev_runs() {
         let calls = runner.recorded.borrow();
         let spec = &calls[1];
         assert_eq!(spec.env.get("FORGE_RUNTIME").unwrap(), "cef");
+        assert!(
+            spec.args
+                .ends_with(&["--".to_string(), "--verbose".to_string()])
+        );
         assert_eq!(
             spec.env.get("FORGE_DEV_URL").unwrap(),
             "http://127.0.0.1:5173"

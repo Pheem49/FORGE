@@ -282,12 +282,18 @@ export interface ForgeBridge {{
   ): () => void;
   emit(event: string, payload?: unknown): Promise<void>;
   emitTo(target: string, event: string, payload?: unknown): Promise<void>;
+  convertFileSrc(filePath: string): string;
 }}
 
 declare global {{
   interface Window {{
     readonly forge: ForgeBridge;
   }}
+}}
+
+declare module "@forge-app/api" {{
+  interface ForgeCommandRegistry extends ForgeCommandTypes {{}}
+  interface ForgeStreamRegistry extends ForgeStreamTypes {{}}
 }}
 "#
     )

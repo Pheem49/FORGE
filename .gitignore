@@ -16,7 +16,7 @@
 /.agents/
 /skills-lock.json
 
-# Website dependencies & build cache
-/website/node_modules/
+# Node.js dependencies & build cache
+**/node_modules/
 *.tsbuildinfo
 

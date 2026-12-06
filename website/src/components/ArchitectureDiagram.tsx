@@ -211,7 +211,7 @@ export function ArchitectureDiagram() {
                 ForgeKernel (Rust)
               </text>
               <text x="18" y="56" fill="var(--text-muted)" fontSize="11.5" fontFamily="var(--font-mono)">
-                forge-app v1.0 · zero macros
+                forge-app v1.1 · zero macros
               </text>
               <rect x="18" y="74" width="150" height="28" rx="5" fill="var(--bg-code)" />
               <text x="28" y="92" fill="var(--text-primary)" fontSize="12" fontFamily="var(--font-mono)">

@@ -19,9 +19,10 @@ const DOC_META: Record<string, { title: string; category: string; order: number 
   "getting-started": { title: "Installation & Quick Start", category: "Getting Started", order: 0 },
   architecture: { title: "Architecture Guide", category: "Getting Started", order: 1 },
   "forge-toml": { title: "forge.toml Reference", category: "Getting Started", order: 2 },
-  "migration-guide": { title: "Migration (Tauri / Electron)", category: "Getting Started", order: 3 },
-  doctor: { title: "forge doctor", category: "Getting Started", order: 4 },
-  "stability-policy": { title: "1.0 Stability Policy", category: "Getting Started", order: 5 },
+  "dev-workflow": { title: "Live Dev & Rust Auto-Rebuild", category: "Getting Started", order: 3 },
+  "migration-guide": { title: "Migration (Tauri / Electron)", category: "Getting Started", order: 4 },
+  doctor: { title: "forge doctor", category: "Getting Started", order: 5 },
+  "stability-policy": { title: "1.0 Stability Policy", category: "Getting Started", order: 6 },
 
   cef: { title: "Chromium (CEF) Runtime", category: "Runtimes & Desktop UI", order: 10 },
   windows: { title: "Multi-Window & Lifecycle", category: "Runtimes & Desktop UI", order: 11 },
@@ -32,12 +33,14 @@ const DOC_META: Record<string, { title: string; category: string; order: number 
   "single-instance": { title: "Single-Instance Lock", category: "Runtimes & Desktop UI", order: 16 },
 
   "typed-bindings": { title: "Typed TS Bindings", category: "IPC & Plugins", order: 20 },
-  "binary-ipc": { title: "Raw Binary IPC", category: "IPC & Plugins", order: 21 },
-  "streaming-ipc": { title: "Streaming IPC (Channel<T>)", category: "IPC & Plugins", order: 22 },
-  plugins: { title: "Native Plugins", category: "IPC & Plugins", order: 23 },
-  "store-autostart-http": { title: "Store, Autostart & HTTP", category: "IPC & Plugins", order: 24 },
-  "vault-and-shell": { title: "Vault & Sidecar Shell", category: "IPC & Plugins", order: 25 },
-  "lifecycle-and-logging": { title: "Lifecycle, Logging & Range Assets", category: "IPC & Plugins", order: 26 },
+  "js-api": { title: "@forge-app/api JS/TS SDK", category: "IPC & Plugins", order: 21 },
+  "local-assets": { title: "Local File Streaming (convertFileSrc)", category: "IPC & Plugins", order: 22 },
+  "binary-ipc": { title: "Raw Binary IPC", category: "IPC & Plugins", order: 23 },
+  "streaming-ipc": { title: "Streaming IPC (Channel<T>)", category: "IPC & Plugins", order: 24 },
+  plugins: { title: "Native Plugins", category: "IPC & Plugins", order: 25 },
+  "store-autostart-http": { title: "Store, Autostart & HTTP", category: "IPC & Plugins", order: 26 },
+  "vault-and-shell": { title: "Vault & Sidecar Shell", category: "IPC & Plugins", order: 27 },
+  "lifecycle-and-logging": { title: "Lifecycle, Logging & Range Assets", category: "IPC & Plugins", order: 28 },
 
   permissions: { title: "Capability Permissions", category: "Security & Testing", order: 30 },
   security: { title: "Security Threat Model", category: "Security & Testing", order: 31 },
@@ -95,7 +98,7 @@ export const RELEASE_NOTES_DOC: DocPage = {
   category: "Distribution",
   order: 100,
   content: releaseNotesRaw,
-  excerpt: "Version history from v0.1.0 MVP through v1.0.0 General Availability.",
+  excerpt: "Version history from v0.1.0 MVP through v1.1.0.",
 };
 
 export const DOC_CATEGORIES = [

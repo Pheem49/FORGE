@@ -238,6 +238,14 @@
     });
   }
 
+  function convertFileSrc(filePath) {
+    if (typeof filePath !== "string" || filePath.trim().length === 0) {
+      throw new TypeError("forge.convertFileSrc(filePath) requires a non-empty string path");
+    }
+    const normalized = filePath.replace(/\\/g, "/");
+    return "/__forge_asset/" + encodeURIComponent(normalized);
+  }
+
   const windowApi = Object.freeze({
     label: WINDOW_LABEL,
     close: () => invoke("window.close"),
@@ -338,7 +346,8 @@
       listen,
       once,
       emit,
-      emitTo
+      emitTo,
+      convertFileSrc
     }),
     writable: false,
     configurable: false,

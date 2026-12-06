@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +10,8 @@ use crate::config::{
     CloseBehavior, Config, DisplayInfo, MenuConfig, MenuItemConfig, RuntimeKind, Theme,
     ThemePreference, TrayConfig, WindowConfig,
 };
-use crate::error::{ForgeError, codes};
+use crate::error::{ForgeError, Result as ForgeResult, codes};
+use crate::kernel::asset_scope::AssetScope;
 use crate::single_instance::SecondInstancePayload;
 use crate::stream::StreamRegistry;
 use crate::window_state::{SavedWindowGeometry, WindowStateStore};
@@ -395,6 +397,7 @@ pub(crate) struct WindowRegistry {
     inner: Mutex<RegistryInner>,
     tx: mpsc::UnboundedSender<HostCommand>,
     streams: Arc<StreamRegistry>,
+    asset_scope: Arc<AssetScope>,
 }
 
 impl WindowRegistry {
@@ -473,10 +476,15 @@ impl WindowRegistry {
             }),
             tx,
             streams: Arc::new(StreamRegistry::new()),
+            asset_scope: Arc::new(AssetScope::from_config(config)),
         });
 
         let _ = startup_specs;
         (registry, rx)
+    }
+
+    pub(crate) fn asset_scope(&self) -> Arc<AssetScope> {
+        Arc::clone(&self.asset_scope)
     }
 
     #[allow(dead_code)]
@@ -1022,6 +1030,18 @@ impl AppHandle {
     /// Returns the primary display (or first available display), if any.
     pub fn primary_display(&self) -> Option<DisplayInfo> {
         self.registry.primary_display()
+    }
+
+    /// Dynamically authorizes a single existing local file for `window.forge.convertFileSrc()`
+    /// (`/__forge_asset/*`), e.g. right after a user selects a file via `DialogPlugin`.
+    pub fn allow_asset_file(&self, path: impl AsRef<Path>) -> ForgeResult<()> {
+        self.registry.asset_scope.allow_file(path.as_ref())
+    }
+
+    /// Dynamically authorizes all files under an existing directory for `window.forge.convertFileSrc()`
+    /// (`/__forge_asset/*`).
+    pub fn allow_asset_dir(&self, dir: impl AsRef<Path>) -> ForgeResult<()> {
+        self.registry.asset_scope.allow_dir(dir.as_ref())
     }
 
     /// Broadcasts an asynchronous push event to every open window.
