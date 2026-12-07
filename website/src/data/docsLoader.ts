@@ -33,7 +33,7 @@ const DOC_META: Record<string, { title: string; category: string; order: number 
   "single-instance": { title: "Single-Instance Lock", category: "Runtimes & Desktop UI", order: 16 },
 
   "typed-bindings": { title: "Typed TS Bindings", category: "IPC & Plugins", order: 20 },
-  "js-api": { title: "@forge-app/api JS/TS SDK", category: "IPC & Plugins", order: 21 },
+  "js-api": { title: "forge-app-api JS/TS SDK", category: "IPC & Plugins", order: 21 },
   "local-assets": { title: "Local File Streaming (convertFileSrc)", category: "IPC & Plugins", order: 22 },
   "binary-ipc": { title: "Raw Binary IPC", category: "IPC & Plugins", order: 23 },
   "streaming-ipc": { title: "Streaming IPC (Channel<T>)", category: "IPC & Plugins", order: 24 },

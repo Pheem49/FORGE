@@ -91,7 +91,7 @@ export function getBridge(): ForgeGlobalBridge {
   const bridge = g.window?.forge ?? g.forge;
   if (!bridge) {
     const err = new Error(
-      "FORGE runtime bridge (`window.forge`) is unavailable. Run inside a FORGE desktop window or call `mockForgeIPC()` from `@forge-app/api/testing`."
+      "FORGE runtime bridge (`window.forge`) is unavailable. Run inside a FORGE desktop window or call `mockForgeIPC()` from `forge-app-api/testing`."
     ) as ForgeError;
     err.code = "FORGE_UNAVAILABLE";
     throw err;

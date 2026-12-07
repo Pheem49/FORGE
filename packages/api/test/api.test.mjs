@@ -18,7 +18,7 @@ import { displays, primary } from "../dist/esm/screen.js";
 import { clearMockForgeIPC, emitMockEvent, mockForgeIPC } from "../dist/esm/testing.js";
 import { createWindow, getCurrentWindow, listWindows } from "../dist/esm/window.js";
 
-describe("@forge-app/api", () => {
+describe("forge-app-api", () => {
   afterEach(() => {
     clearMockForgeIPC();
   });

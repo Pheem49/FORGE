@@ -291,7 +291,7 @@ declare global {{
   }}
 }}
 
-declare module "@forge-app/api" {{
+declare module "forge-app-api" {{
   interface ForgeCommandRegistry extends ForgeCommandTypes {{}}
   interface ForgeStreamRegistry extends ForgeStreamTypes {{}}
 }}

@@ -118,7 +118,7 @@ fn render_typescript_bindings_emits_interfaces_enums_command_map_and_event_types
     assert!(dts.contains("| \"notes.search\""));
     assert!(dts.contains("| \"vault.get\""));
     assert!(dts.contains("convertFileSrc(filePath: string): string;"));
-    assert!(dts.contains("declare module \"@forge-app/api\""));
+    assert!(dts.contains("declare module \"forge-app-api\""));
 
     // 2. Named TypeScript interfaces & string-literal unions are emitted and deduplicated
     assert!(

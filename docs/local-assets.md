@@ -1,6 +1,6 @@
 # Scoped Local File Streaming (`convertFileSrc`)
 
-`window.forge.convertFileSrc(path)` (and `convertFileSrc` in `@forge-app/api`) converts a local filesystem path into a sandboxed `/__forge_asset/...` URL that streams media directly from disk with RFC 9110 HTTP `Range` (`206 Partial Content` / `416`) support — ideal for `<img>`, `<video>`, `<audio>`, and PDF viewers without base64-encoding megabytes over IPC.
+`window.forge.convertFileSrc(path)` (and `convertFileSrc` in `forge-app-api`) converts a local filesystem path into a sandboxed `/__forge_asset/...` URL that streams media directly from disk with RFC 9110 HTTP `Range` (`206 Partial Content` / `416`) support — ideal for `<img>`, `<video>`, `<audio>`, and PDF viewers without base64-encoding megabytes over IPC.
 
 ---
 
@@ -30,7 +30,7 @@ scope = ["$APP_DATA", "$PICTURES", "$VIDEOS"]
 ### JavaScript / TypeScript API
 
 - `window.forge.convertFileSrc(filePath: string): string`
-- `import { convertFileSrc } from "@forge-app/api"`
+- `import { convertFileSrc } from "forge-app-api"`
 
 ---
 
@@ -53,7 +53,7 @@ fn main() -> forge::Result<()> {
 ```
 
 ```ts
-import { invoke, convertFileSrc } from "@forge-app/api";
+import { invoke, convertFileSrc } from "forge-app-api";
 
 const path = await invoke<string>("media.authorize", "/home/user/Videos/demo.mp4");
 const video = document.querySelector("video")!;
