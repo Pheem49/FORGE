@@ -63,6 +63,30 @@ jobs:
         run: |
           cargo build --release -p forge-app-cli
           cargo run --release -p forge-app-cli -- build --manifest-path examples/hello-forge/forge.toml --runtime webview --format all --out-dir "${{ github.workspace }}/release-dist/${{ matrix.artifact_prefix }}"
+      - name: Strip version from release asset filenames
+        shell: bash
+        run: |
+          set -euo pipefail
+          out_dir="release-dist/${{ matrix.artifact_prefix }}"
+          app_version="$(sed -nE '/^[[:space:]]*version[[:space:]]*=/{s/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p;q;}' examples/hello-forge/forge.toml)"
+          if [ -z "$app_version" ]; then
+            echo "Could not detect version from examples/hello-forge/forge.toml" >&2
+            exit 1
+          fi
+          escaped_version="$(printf '%s' "$app_version" | sed 's#[.[\*^$+?(){}|/]#\\&#g')"
+          for f in "$out_dir"/*.*; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            new_base="${base//-${app_version}-/-}"
+            new_base="${new_base//_${app_version}_/_}"
+            if [ "$base" != "$new_base" ]; then
+              mv "$f" "$out_dir/$new_base"
+            fi
+          done
+          if [ -f "$out_dir/SHA256SUMS" ]; then
+            sed -E -e "s/-${escaped_version}-/-/g" -e "s/_${escaped_version}_/_/g" "$out_dir/SHA256SUMS" > "$out_dir/SHA256SUMS.tmp"
+            mv "$out_dir/SHA256SUMS.tmp" "$out_dir/SHA256SUMS"
+          fi
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
