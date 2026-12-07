@@ -439,7 +439,8 @@ where
         env,
     };
 
-    if opts.watch {
+    let smoke_test_active = std::env::var("FORGE_SMOKE_TEST").ok().as_deref() == Some("1");
+    if opts.watch && !smoke_test_active {
         // Only engage watch mode when the runner supports managed foreground children.
         // Test runners return `Ok(None)` and fall back to synchronous `runner.run(&spec)`.
         if let Some(first_child) = runner.spawn_foreground(&spec)? {
