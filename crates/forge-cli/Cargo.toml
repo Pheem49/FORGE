@@ -1,7 +1,7 @@
 [package]
 name = "forge-app-cli"
 description = "Project generator, live dev runner, doctor, and cross-OS desktop bundler CLI for the FORGE platform."
-version.workspace = true
+version = "1.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
