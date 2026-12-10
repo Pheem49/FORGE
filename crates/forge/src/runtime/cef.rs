@@ -278,6 +278,10 @@ impl RuntimeHost for CefHost {
             guard.browser_id_to_label.clear();
         }
         forwarder.abort();
+        // Ensure the Tokio task has stopped posting CEF UI tasks before CEF tears
+        // down its threads. Dropping the JoinHandle after abort would leave this
+        // cancellation racing with cef::shutdown().
+        let _ = kernel.tokio_handle.block_on(forwarder);
         cef::shutdown();
         Ok(())
     }
