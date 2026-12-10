@@ -48,6 +48,7 @@ struct CefWindowEntry {
 struct CefHostState {
     windows: HashMap<String, CefWindowEntry>,
     browser_id_to_label: HashMap<c_int, String>,
+    quit_when_browsers_closed: bool,
 }
 
 #[derive(Default)]
@@ -761,17 +762,29 @@ cef::wrap_window_delegate! {
         }
 
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
-            if let Ok(mut guard) = self.host_state.lock()
-                && let Some(removed) = guard.windows.remove(&self.label)
-                && let Some(b) = removed.browser
-            {
-                guard.browser_id_to_label.remove(&b.identifier());
+            if let Ok(mut guard) = self.host_state.lock() {
+                // Keep browser_id_to_label entries until OnBeforeClose. On macOS the
+                // Views window can be destroyed before Chromium finishes closing its
+                // browser; CefShutdown must wait for those callbacks before it runs.
+                guard.windows.remove(&self.label);
             }
             let should_exit = self.kernel.registry.handle_host_event(HostEvent::Closed {
                 label: self.label.clone(),
             });
             if should_exit {
-                cef::quit_message_loop();
+                let browsers_pending = if let Ok(mut guard) = self.host_state.lock() {
+                    if guard.browser_id_to_label.is_empty() {
+                        false
+                    } else {
+                        guard.quit_when_browsers_closed = true;
+                        true
+                    }
+                } else {
+                    false
+                };
+                if !browsers_pending {
+                    cef::quit_message_loop();
+                }
             }
         }
 
@@ -870,10 +883,23 @@ cef::wrap_life_span_handler! {
         }
 
         fn on_before_close(&self, browser: Option<&mut Browser>) {
-            if let Some(b) = browser
-                && let Ok(mut guard) = self.host_state.lock()
-            {
-                guard.browser_id_to_label.remove(&b.identifier());
+            let should_quit = if let Some(b) = browser {
+                if let Ok(mut guard) = self.host_state.lock() {
+                    guard.browser_id_to_label.remove(&b.identifier());
+                    let should_quit = guard.quit_when_browsers_closed
+                        && guard.browser_id_to_label.is_empty();
+                    if should_quit {
+                        guard.quit_when_browsers_closed = false;
+                    }
+                    should_quit
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if should_quit {
+                cef::quit_message_loop();
             }
         }
     }
