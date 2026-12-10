@@ -159,8 +159,11 @@ fn scaffolds_vanilla_and_react_projects_and_orchestrates_dev_runs() {
 
     {
         let calls = runner.recorded.borrow();
-        let spec = &calls[1];
+        let spec = calls.last().expect("recorded dev run command");
         assert_eq!(spec.env.get("FORGE_RUNTIME").unwrap(), "cef");
+        #[cfg(target_os = "macos")]
+        assert_eq!(spec.args, vec!["--verbose".to_string()]);
+        #[cfg(not(target_os = "macos"))]
         assert!(
             spec.args
                 .ends_with(&["--".to_string(), "--verbose".to_string()])

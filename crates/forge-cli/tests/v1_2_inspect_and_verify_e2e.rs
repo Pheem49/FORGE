@@ -150,12 +150,21 @@ fn inspect_detects_denied_user_commands_unused_rules_and_stale_bindings() {
 
     // Now fix permissions & sync bindings -> `forge verify` passes cleanly!
     let clean_exported = vec![sample_exported()[0].clone(), sample_exported()[2].clone()];
-    let clean_toml = orig_toml
-        .replace("  \"dialog.*\",\n", "")
-        .replace("  \"clipboard.*\",\n", "")
-        .replace("  \"notification.*\",\n", "")
-        .replace("  \"fs.*\",\n", "")
-        .replace("  \"event.*\",\n", "");
+    let clean_toml: String = orig_toml
+        .lines()
+        .filter(|line| {
+            !matches!(
+                line.trim(),
+                "\"dialog.*\","
+                    | "\"clipboard.*\","
+                    | "\"notification.*\","
+                    | "\"fs.*\","
+                    | "\"event.*\","
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
     fs::write(&manifest_path, clean_toml).unwrap();
     fs::write(
         app_dir.join("src-ui/forge-commands.d.ts"),

@@ -112,6 +112,19 @@ impl Config {
         let mut cfg = Config::from(manifest);
         cfg.runtime.default = cfg.runtime.resolve_for_current_os();
 
+        // When a packaged binary was compiled with only one runtime feature (for example
+        // `forge build --runtime cef` on an app whose `forge.toml` defaults to `webview`),
+        // default to the compiled-in runtime so launching the bundle without `FORGE_RUNTIME`
+        // works out-of-the-box.
+        #[cfg(all(feature = "cef", not(feature = "webview")))]
+        {
+            cfg.runtime.default = RuntimeKind::Cef;
+        }
+        #[cfg(all(feature = "webview", not(feature = "cef")))]
+        {
+            cfg.runtime.default = RuntimeKind::Webview;
+        }
+
         if let Ok(raw_runtime) = std::env::var("FORGE_RUNTIME")
             && !raw_runtime.trim().is_empty()
         {
@@ -165,18 +178,34 @@ impl Config {
         {
             return kind;
         }
-        let manifest_path = root_dir.join("forge.toml");
-        if manifest_path.is_file()
-            && let Ok(parsed) = Manifest::load(&manifest_path)
+        #[cfg(all(feature = "cef", not(feature = "webview")))]
         {
-            return parsed.runtime.resolve_for_current_os();
+            let _ = root_dir;
+            RuntimeKind::Cef
         }
-        if let Some(embedded_toml) = crate::kernel::EMBEDDED_MANIFEST_TOML
-            && let Ok(parsed) = Manifest::parse(embedded_toml)
+        #[cfg(all(feature = "webview", not(feature = "cef")))]
         {
-            return parsed.runtime.resolve_for_current_os();
+            let _ = root_dir;
+            RuntimeKind::Webview
         }
-        RuntimeKind::Webview
+        #[cfg(any(
+            all(feature = "webview", feature = "cef"),
+            all(not(feature = "webview"), not(feature = "cef"))
+        ))]
+        {
+            let manifest_path = root_dir.join("forge.toml");
+            if manifest_path.is_file()
+                && let Ok(parsed) = Manifest::load(&manifest_path)
+            {
+                return parsed.runtime.resolve_for_current_os();
+            }
+            if let Some(embedded_toml) = crate::kernel::EMBEDDED_MANIFEST_TOML
+                && let Ok(parsed) = Manifest::parse(embedded_toml)
+            {
+                return parsed.runtime.resolve_for_current_os();
+            }
+            RuntimeKind::Webview
+        }
     }
 }
 
