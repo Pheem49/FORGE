@@ -17,8 +17,17 @@ impl ForgeKernel {
         }
 
         let token_js = serde_json::to_string(&self.launch_token).unwrap_or_else(|_| "\"\"".into());
-        let runtime_js = serde_json::to_string(self.config.runtime.default.as_str())
-            .unwrap_or_else(|_| "\"webview\"".into());
+        let active_runtime = self.config.runtime.default;
+        let active_engine = active_runtime.engine_for_current_os();
+        let runtime_js =
+            serde_json::to_string(active_runtime.as_str()).unwrap_or_else(|_| "\"webview\"".into());
+        let engine_js = serde_json::to_string(active_engine.as_str())
+            .unwrap_or_else(|_| "\"webkitgtk\"".into());
+        let is_chromium_js = if active_engine.is_chromium() {
+            "true"
+        } else {
+            "false"
+        };
         let window_js = serde_json::to_string(window_label).unwrap_or_else(|_| "\"main\"".into());
         let smoke_js = if std::env::var("FORGE_SMOKE_TEST").ok().as_deref() == Some("1") {
             "true"
@@ -29,6 +38,8 @@ impl ForgeKernel {
         let script = BOOTSTRAP_TEMPLATE
             .replace("__FORGE_TOKEN__", &token_js)
             .replace("__FORGE_RUNTIME__", &runtime_js)
+            .replace("__FORGE_ENGINE__", &engine_js)
+            .replace("__FORGE_IS_CHROMIUM__", is_chromium_js)
             .replace("__FORGE_WINDOW__", &window_js)
             .replace("__FORGE_SMOKE__", smoke_js);
 

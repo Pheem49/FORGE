@@ -42,6 +42,8 @@ export interface ForgeWindowBridge {
 
 export interface ForgeBridge {
   readonly runtime: "webview" | "cef";
+  readonly engine: "webview2" | "wkwebview" | "webkitgtk" | "cef";
+  readonly isChromium: boolean;
   readonly window: ForgeWindowBridge;
   invoke<Res = unknown, N extends string = string>(
     command: N,

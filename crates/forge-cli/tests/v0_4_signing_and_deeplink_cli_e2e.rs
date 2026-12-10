@@ -21,7 +21,7 @@ use forge_cli::cef_provisioner::CefProvisioner;
 use forge_cli::dev::{CommandSpec, ProcessRunner};
 use forge_cli::new::{NewOptions, create_project};
 use forge_cli::signer::{KeygenOptions, run_keygen};
-use forge_cli::{BundleFormat, Result, RuntimeChoice, TemplateChoice};
+use forge_cli::{BundleFormat, NewRuntimeStrategy, Result, RuntimeChoice, TemplateChoice};
 
 struct DummyCef(PathBuf);
 impl CefProvisioner for DummyCef {
@@ -158,7 +158,9 @@ fn keygen_and_build_signed_emit_verifiable_ed25519_latest_json() {
     create_project(&NewOptions {
         target_dir: proj_dir.clone(),
         template: TemplateChoice::Vanilla,
-        runtime: RuntimeChoice::Webview,
+        runtime: NewRuntimeStrategy::Webview,
+        ci: false,
+        ai: false,
         forge_path: Some(forge_crate_dir),
     })
     .unwrap();
@@ -247,9 +249,7 @@ fn signs_macos_cef_inside_out_notarizes_dmg_signs_windows_and_registers_deep_lin
     assert!(plist.contains("<string>notes-pro</string>"));
     assert!(plist.contains("<string>forgenotes</string>"));
 
-    let helper_app = app_bundle.join("Contents/Frameworks/Notes Pro Helper.app");
-    fs::create_dir_all(&helper_app).unwrap();
-
+    // `MacAppTarget` natively stages all 5 Chromium Helper `.app` bundles under `Contents/Frameworks/`.
     // Sign macOS `.app` inside-out + verify `DmgTarget::package_signed` signs inner `.app` BEFORE `hdiutil create`!
     assert!(sign_macos_app_bundle(&runner, &staged, &signing, &app_bundle).unwrap());
     let dmg_out = DmgTarget
@@ -279,22 +279,26 @@ fn signs_macos_cef_inside_out_notarizes_dmg_signs_windows_and_registers_deep_lin
 
         let codesign_targets: Vec<&str> = calls
             .iter()
-            .take(6)
+            .take(10)
             .filter(|c| c.program == "codesign")
             .filter_map(|c| c.args.last().map(String::as_str))
             .collect();
-        // Inside-out order on standalone .app: 2 dylibs -> Helper.app -> CEF.framework -> Contents/MacOS/notes-pro -> Notes Pro.app
-        assert_eq!(codesign_targets.len(), 6);
+        // Inside-out order on standalone .app: 2 dylibs -> 5 Helper .app bundles -> CEF.framework -> Contents/MacOS/notes-pro -> Notes Pro.app
+        assert_eq!(codesign_targets.len(), 10);
         assert!(codesign_targets[0].ends_with("libEGL.dylib"));
         assert!(codesign_targets[1].ends_with("libGLESv2.dylib"));
-        assert!(codesign_targets[2].ends_with("Notes Pro Helper.app"));
-        assert!(codesign_targets[3].ends_with("Chromium Embedded Framework.framework"));
+        assert!(codesign_targets[2].ends_with("notes-pro Helper (Alerts).app"));
+        assert!(codesign_targets[3].ends_with("notes-pro Helper (GPU).app"));
+        assert!(codesign_targets[4].ends_with("notes-pro Helper (Plugin).app"));
+        assert!(codesign_targets[5].ends_with("notes-pro Helper (Renderer).app"));
+        assert!(codesign_targets[6].ends_with("notes-pro Helper.app"));
+        assert!(codesign_targets[7].ends_with("Chromium Embedded Framework.framework"));
         assert!(
-            codesign_targets[4]
+            codesign_targets[8]
                 .replace('\\', "/")
                 .ends_with("Contents/MacOS/notes-pro")
         );
-        assert!(codesign_targets[5].ends_with("Notes Pro.app"));
+        assert!(codesign_targets[9].ends_with("Notes Pro.app"));
 
         let xcrun_calls: Vec<&CommandSpec> =
             calls.iter().filter(|c| c.program == "xcrun").collect();

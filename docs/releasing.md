@@ -1,8 +1,9 @@
-# Releasing FORGE (`forge-app` & `forge-app-cli`)
+# Releasing FORGE (`forge-app-derive`, `forge-app` & `forge-app-cli`)
 
-FORGE ships as two coordinated crates from a single workspace:
-1. **`forge-app`** (`[lib] name = "forge"`) — Core runtime, multi-window kernel, permission gate, and native plugins.
-2. **`forge-app-cli`** (`[[bin]] name = "forge"`) — Project scaffolder, live dev runner, doctor, signer, bindings generator, and cross-OS bundler.
+FORGE ships as three coordinated crates from a single workspace:
+1. **`forge-app-derive`** (`[lib] name = "forge_derive"`) — Optional `#[derive(TsSchema)]` procedural macro crate.
+2. **`forge-app`** (`[lib] name = "forge"`) — Core runtime, multi-window kernel, permission gate, and native plugins.
+3. **`forge-app-cli`** (`[[bin]] name = "forge"`) — Project scaffolder, live dev runner, doctor, signer, bindings generator, and cross-OS bundler.
 
 ---
 
@@ -13,15 +14,17 @@ Run the full local suite and dry-run packaging checks before tagging a release:
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --features forge-app/plugins,forge-app/desktop-ui
-cargo check -p forge-app --features webview,cef,cef/dox,plugins,dev-tools,desktop-ui
+cargo clippy --workspace --all-targets --features forge-app/plugins,forge-app/desktop-ui,forge-app/derive -- -D warnings
+cargo test --workspace --features forge-app/plugins,forge-app/desktop-ui,forge-app/derive
+cargo check -p forge-app --features webview,cef,cef/dox,plugins,dev-tools,desktop-ui,derive
 
 # Verify live window & IPC smoke tests on both engines:
 FORGE_SMOKE_TEST=1 cargo run -p forge-app-cli -- dev --manifest-path examples/hello-forge/forge.toml --runtime webview
 FORGE_SMOKE_TEST=1 cargo run -p forge-app-cli -- dev --manifest-path examples/hello-forge/forge.toml --runtime cef
 
 # Verify crates.io tarballs:
-cargo publish --dry-run -p forge-app
+cargo publish --dry-run -p forge-app-derive
+cargo package -p forge-app --no-verify
 cargo package -p forge-app-cli --no-verify
 ```
 
@@ -29,9 +32,10 @@ cargo package -p forge-app-cli --no-verify
 
 ## 2. Publishing Order on crates.io
 
-Because `forge-app-cli` depends on `forge-app` (for the shared `forge::manifest` schema), publish **`forge-app` first**:
+Publish in dependency order (**`forge-app-derive` → `forge-app` → `forge-app-cli`**):
 
 ```bash
+cargo publish -p forge-app-derive
 cargo publish -p forge-app
 cargo publish -p forge-app-cli
 ```

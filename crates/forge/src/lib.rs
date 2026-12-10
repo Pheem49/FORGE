@@ -1,3 +1,4 @@
+pub(crate) mod cef_sandbox;
 pub mod config;
 pub mod error;
 mod handler;
@@ -5,6 +6,7 @@ mod headless;
 mod kernel;
 pub mod manifest;
 pub mod plugins;
+pub mod router;
 mod runtime;
 pub(crate) mod sandbox;
 pub mod schema;
@@ -20,23 +22,29 @@ pub use tokio;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use config::{
-    AppConfig, AppMetaConfig, BundleConfig, CloseBehavior, Config, DevConfig, DisplayInfo,
-    ExportedCommand, HttpConfig, LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig,
-    MenuItemConfig, NamedTsType, PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind,
-    ShellCommandRule, ShellConfig, SubmenuConfig, Theme, ThemePreference, TrayConfig,
-    UpdaterConfig, WindowConfig, WindowPermissionOverride, WindowsSignConfig,
+    AppConfig, AppMetaConfig, BundleConfig, CHROMIUM_MAJOR_VERSION, CefConfig, CefSandboxMode,
+    CloseBehavior, Config, DEFAULT_CEF_VERSION, DevConfig, DisplayInfo, ExportedCommand,
+    HttpConfig, LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig,
+    NamedTsType, PermissionMode, PermissionPreset, PermissionsConfig, RuntimeConfig, RuntimeEngine,
+    RuntimeKind, RuntimeMatrixEntry, RuntimeResolution, RuntimeSource, ShellCommandRule,
+    ShellConfig, SubmenuConfig, Theme, ThemePreference, TrayConfig, UpdaterConfig, WindowConfig,
+    WindowPermissionOverride, WindowsSignConfig,
 };
 pub use error::{Error, ErrorKind, ForgeError, Result, codes};
+#[cfg(feature = "derive")]
+pub use forge_derive::TsSchema;
 pub use handler::{
     CommandHandler, FromContext, Meta, RawBytes, State, TypedCommandHandler, TypedFromContext,
 };
-pub use headless::{HeadlessApp, RawResponse};
+pub use headless::{HeadlessApp, IpcTraceEntry, RawResponse};
+pub use router::{CommandContext, CommandMiddleware, CommandOutcome, Router};
 pub use runtime::{AppHandle, WindowHandle, WindowOptions};
 pub use schema::TsSchema;
 pub use single_instance::{AcquireOutcome, SecondInstancePayload, SingleInstanceGuard};
 pub use stream::Channel;
 pub use window_state::{MonitorBounds, SavedWindowGeometry, WindowStateStore};
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
@@ -44,10 +52,11 @@ use std::sync::Arc;
 
 use handler::{CommandEntry, ErasedCommand, StateMap, TypedCommandEntry};
 use kernel::ForgeKernel;
+use router::is_valid_nest_prefix;
 use runtime::{HostCommand, ProcessDisposition, WindowRegistry};
 
-type SetupHook = Box<dyn FnOnce(&mut SetupContext) -> Result<()> + Send + 'static>;
-type ConfigHook = Box<dyn FnOnce(&mut Config) + Send + 'static>;
+pub(crate) type SetupHook = Box<dyn FnOnce(&mut SetupContext) -> Result<()> + Send + 'static>;
+pub(crate) type ConfigHook = Box<dyn FnOnce(&mut Config) + Send + 'static>;
 pub(crate) type ExitHook = Box<dyn FnOnce(&ShutdownContext) + Send + 'static>;
 
 struct BuiltKernel {
@@ -153,7 +162,9 @@ pub struct App {
     config_hooks: Vec<ConfigHook>,
     setup_hooks: Vec<SetupHook>,
     exit_hooks: Vec<ExitHook>,
-    commands: Vec<(&'static str, Arc<dyn ErasedCommand>)>,
+    commands: Vec<(Cow<'static, str>, Arc<dyn ErasedCommand>)>,
+    middlewares: Vec<Arc<dyn CommandMiddleware>>,
+    invalid_prefixes: Vec<String>,
 }
 
 impl Default for App {
@@ -179,6 +190,8 @@ impl App {
             setup_hooks: Vec::new(),
             exit_hooks: Vec::new(),
             commands: Vec::new(),
+            middlewares: Vec::new(),
+            invalid_prefixes: Vec::new(),
         }
     }
 
@@ -219,25 +232,66 @@ impl App {
         plugin.apply(self)
     }
 
-    pub fn command<H, Marker>(mut self, name: &'static str, handler: H) -> Self
+    /// Attaches a cross-cutting [`CommandMiddleware`] layer executed around every IPC command.
+    pub fn layer(mut self, middleware: impl CommandMiddleware) -> Self {
+        self.middlewares.push(Arc::new(middleware));
+        self
+    }
+
+    /// Mounts a composable [`Router`] under `prefix` (joining command names as `"{prefix}.{cmd}"`),
+    /// merging all commands, state, setup/exit hooks, and middleware from `router`.
+    pub fn nest(mut self, prefix: &str, router: Router) -> Self {
+        let trimmed = prefix.trim().trim_matches('.');
+        if !is_valid_nest_prefix(trimmed) {
+            self.invalid_prefixes.push(prefix.to_string());
+        }
+        self.invalid_prefixes.extend(router.invalid_prefixes);
+        self.config_hooks.extend(router.config_hooks);
+        self.setup_hooks.extend(router.setup_hooks);
+        self.exit_hooks.extend(router.exit_hooks);
+        self.middlewares.extend(router.middlewares);
+        for (name, cmd) in router.commands {
+            let child = name.trim_start_matches('.');
+            let full = format!("{trimmed}.{child}");
+            self.commands.push((Cow::Owned(full), cmd));
+        }
+        self
+    }
+
+    /// Merges a composable [`Router`] into this application without prefixing its command names.
+    pub fn merge(mut self, router: Router) -> Self {
+        self.invalid_prefixes.extend(router.invalid_prefixes);
+        self.config_hooks.extend(router.config_hooks);
+        self.setup_hooks.extend(router.setup_hooks);
+        self.exit_hooks.extend(router.exit_hooks);
+        self.middlewares.extend(router.middlewares);
+        self.commands.extend(router.commands);
+        self
+    }
+
+    pub fn command<H, Marker>(mut self, name: impl Into<Cow<'static, str>>, handler: H) -> Self
     where
         H: CommandHandler<Marker>,
         Marker: 'static,
     {
         self.commands
-            .push((name, Arc::new(CommandEntry::new(handler))));
+            .push((name.into(), Arc::new(CommandEntry::new(handler))));
         self
     }
 
     /// Registers an async command handler whose request/response types implement [`TsSchema`],
     /// automatically exporting full TypeScript interfaces when `forge bindings` runs.
-    pub fn command_typed<H, Marker>(mut self, name: &'static str, handler: H) -> Self
+    pub fn command_typed<H, Marker>(
+        mut self,
+        name: impl Into<Cow<'static, str>>,
+        handler: H,
+    ) -> Self
     where
         H: TypedCommandHandler<Marker>,
         Marker: 'static,
     {
         self.commands
-            .push((name, Arc::new(TypedCommandEntry::new(handler))));
+            .push((name.into(), Arc::new(TypedCommandEntry::new(handler))));
         self
     }
 
@@ -266,7 +320,12 @@ impl App {
             commands_rx,
             exit_hooks,
             exported_list,
-        } = self.build_kernel(tokio_rt.handle().clone(), false, export_path.is_some())?;
+        } = self.build_kernel(
+            tokio_rt.handle().clone(),
+            false,
+            export_path.is_some(),
+            false,
+        )?;
 
         if let Some(dest) = export_path {
             write_exported_commands(&dest, &exported_list)?;
@@ -321,6 +380,18 @@ impl App {
     }
 
     pub fn headless(self) -> Result<HeadlessApp> {
+        self.headless_inner(false)
+    }
+
+    /// Zero-friction headless test harness entrypoint: identical to [`App::headless`], except if
+    /// `[app].assets` does not exist on disk and no in-memory assets were configured, FORGE
+    /// automatically mounts a minimal in-memory `/index.html` so backend unit tests never fail
+    /// with `AssetsNotFound`.
+    pub fn test_harness(self) -> Result<HeadlessApp> {
+        self.headless_inner(true)
+    }
+
+    fn headless_inner(self, fallback_memory_ui: bool) -> Result<HeadlessApp> {
         let export_path = export_commands_env_path();
         let (handle, owned_rt) = match tokio::runtime::Handle::try_current() {
             Ok(h) => (h, None),
@@ -334,34 +405,40 @@ impl App {
             commands_rx,
             exit_hooks,
             exported_list,
-        } = self.build_kernel(handle, true, export_path.is_some())?;
+        } = self.build_kernel(handle, true, export_path.is_some(), fallback_memory_ui)?;
         if let Some(path) = &export_path {
             write_exported_commands(path, &exported_list)?;
         }
-        Ok(HeadlessApp::new(kernel, commands_rx, exit_hooks, owned_rt))
+        Ok(HeadlessApp::new(
+            kernel,
+            commands_rx,
+            exit_hooks,
+            exported_list,
+            owned_rt,
+        ))
     }
 
     /// Returns the sorted list of registered commands (both user/plugin commands and built-ins)
     /// without starting a Tokio runtime or opening any native window.
     pub fn export_commands(&self) -> Result<Vec<ExportedCommand>> {
-        for &(name, _) in &self.commands {
-            if name.trim().is_empty()
-                || name.starts_with("__forge")
-                || name.contains('/')
-                || name.contains('\0')
-            {
-                return Err(Error::ReservedCommand { command: name });
-            }
+        if let Some(bad) = self.invalid_prefixes.first() {
+            return Err(Error::Config {
+                path: None,
+                message: format!("invalid router nest prefix '{bad}'"),
+            });
+        }
+        for (name, _) in &self.commands {
+            validate_command_name(name)?;
         }
         Ok(self.collect_exported_commands())
     }
 
     fn collect_exported_commands(&self) -> Vec<ExportedCommand> {
         let mut user_set = std::collections::HashSet::with_capacity(self.commands.len());
-        let mut full_map: HashMap<&'static str, Arc<dyn ErasedCommand>> = HashMap::new();
-        for &(name, ref cmd) in &self.commands {
-            user_set.insert(name);
-            full_map.insert(name, Arc::clone(cmd));
+        let mut full_map: HashMap<Cow<'static, str>, Arc<dyn ErasedCommand>> = HashMap::new();
+        for (name, cmd) in &self.commands {
+            user_set.insert(name.as_ref());
+            full_map.insert(name.clone(), Arc::clone(cmd));
         }
         kernel::builtins::insert_builtin_commands(&mut full_map);
         build_exported_commands(&full_map, &user_set)
@@ -372,10 +449,31 @@ impl App {
         tokio_handle: tokio::runtime::Handle,
         is_headless: bool,
         exporting_commands: bool,
+        fallback_memory_ui: bool,
     ) -> Result<BuiltKernel> {
+        if let Some(bad) = self.invalid_prefixes.first() {
+            return Err(Error::Config {
+                path: None,
+                message: format!("invalid router nest prefix '{bad}'"),
+            });
+        }
+
         let mut config = Config::load_from_root(&self.root_dir)?;
         for hook in self.config_hooks {
             hook(&mut config);
+        }
+        if (fallback_memory_ui || exporting_commands) && config.in_memory_assets.is_none() {
+            let candidate = if config.app.assets.is_absolute() {
+                config.app.assets.clone()
+            } else {
+                self.root_dir.join(&config.app.assets)
+            };
+            if !candidate.is_dir() {
+                config.with_memory_asset(
+                    "/index.html",
+                    b"<!doctype html><html><head></head><body></body></html>".to_vec(),
+                );
+            }
         }
         for scheme in &config.app.schemes {
             if let Err(msg) = manifest::validate_custom_scheme(scheme) {
@@ -386,34 +484,36 @@ impl App {
             }
         }
 
-        let mut user_command_names: Vec<&'static str> = Vec::with_capacity(self.commands.len());
-        let mut command_map: HashMap<&'static str, Arc<dyn ErasedCommand>> =
+        let mut user_command_names: Vec<Cow<'static, str>> =
+            Vec::with_capacity(self.commands.len());
+        let mut command_map: HashMap<Cow<'static, str>, Arc<dyn ErasedCommand>> =
             HashMap::with_capacity(self.commands.len() + 16);
         for (name, cmd) in self.commands {
-            if name.trim().is_empty()
-                || name.starts_with("__forge")
-                || name.contains('/')
-                || name.contains('\0')
-            {
-                return Err(Error::ReservedCommand { command: name });
-            }
-            if command_map.insert(name, cmd).is_some() {
-                return Err(Error::DuplicateCommand { command: name });
+            validate_command_name(&name)?;
+            if command_map.insert(name.clone(), cmd).is_some() {
+                return match name {
+                    Cow::Borrowed(s) => Err(Error::DuplicateCommand { command: s }),
+                    Cow::Owned(s) => Err(Error::Config {
+                        path: None,
+                        message: format!("duplicate command '{s}'"),
+                    }),
+                };
             }
             user_command_names.push(name);
         }
         kernel::builtins::insert_builtin_commands(&mut command_map);
 
         let user_set: std::collections::HashSet<&str> =
-            user_command_names.iter().copied().collect();
+            user_command_names.iter().map(Cow::as_ref).collect();
         let exported_list = build_exported_commands(&command_map, &user_set);
 
-        let all_registered: Vec<&str> = command_map.keys().copied().collect();
+        let all_registered: Vec<&str> = command_map.keys().map(Cow::as_ref).collect();
+        let user_refs: Vec<&str> = user_command_names.iter().map(Cow::as_ref).collect();
         let permissions = kernel::permissions::PermissionPolicy::compile(&config.permissions)?;
         let permission_warnings = if exporting_commands {
             Vec::new()
         } else {
-            permissions.validate(&all_registered, &user_command_names)?
+            permissions.validate(&all_registered, &user_refs)?
         };
         for warn in &permission_warnings {
             eprintln!("[FORGE] warning: {warn}");
@@ -451,13 +551,21 @@ impl App {
             }
         }
 
-        for (&cmd_name, cmd) in &command_map {
+        for (cmd_name, cmd) in &command_map {
             for (type_id, type_name) in cmd.required_states() {
                 if !states.contains_type_id(&type_id) {
-                    return Err(Error::MissingState {
-                        command: cmd_name,
-                        type_name,
-                    });
+                    return match cmd_name {
+                        Cow::Borrowed(s) => Err(Error::MissingState {
+                            command: s,
+                            type_name,
+                        }),
+                        Cow::Owned(s) => Err(Error::Config {
+                            path: None,
+                            message: format!(
+                                "command '{s}' requires State<{type_name}>, which was not registered"
+                            ),
+                        }),
+                    };
                 }
             }
         }
@@ -467,6 +575,7 @@ impl App {
             config,
             states,
             command_map,
+            self.middlewares,
             permissions,
             permission_warnings,
             registry,
@@ -480,6 +589,24 @@ impl App {
             exported_list,
         })
     }
+}
+
+#[allow(clippy::ptr_arg)]
+fn validate_command_name(name: &Cow<'static, str>) -> Result<()> {
+    if name.trim().is_empty()
+        || name.starts_with("__forge")
+        || name.contains('/')
+        || name.contains('\0')
+    {
+        return match name {
+            Cow::Borrowed(s) => Err(Error::ReservedCommand { command: s }),
+            Cow::Owned(s) => Err(Error::Config {
+                path: None,
+                message: format!("reserved or invalid command name '{s}'"),
+            }),
+        };
+    }
+    Ok(())
 }
 
 pub(crate) fn run_exit_hooks(kernel: &ForgeKernel, exit_hooks: Vec<ExitHook>) {
@@ -497,16 +624,16 @@ pub(crate) fn run_exit_hooks(kernel: &ForgeKernel, exit_hooks: Vec<ExitHook>) {
 }
 
 fn build_exported_commands(
-    command_map: &HashMap<&'static str, Arc<dyn ErasedCommand>>,
+    command_map: &HashMap<Cow<'static, str>, Arc<dyn ErasedCommand>>,
     user_set: &std::collections::HashSet<&str>,
 ) -> Vec<ExportedCommand> {
     let mut list: Vec<ExportedCommand> = command_map
         .iter()
-        .map(|(&name, cmd)| {
+        .map(|(name, cmd)| {
             let schema = cmd.schema_info();
             ExportedCommand {
                 name: name.to_string(),
-                builtin: !user_set.contains(name),
+                builtin: !user_set.contains(name.as_ref()),
                 payload_ts: schema.as_ref().map(|s| s.payload_ts.clone()),
                 result_ts: schema.as_ref().map(|s| s.result_ts.clone()),
                 stream_item_ts: schema.as_ref().and_then(|s| s.stream_item_ts.clone()),

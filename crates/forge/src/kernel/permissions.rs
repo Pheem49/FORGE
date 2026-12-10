@@ -1,9 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
+use serde::Serialize;
 use serde_json::json;
 
-use crate::config::{PermissionMode, PermissionsConfig};
+use crate::config::{ExportedCommand, PermissionMode, PermissionPreset, PermissionsConfig};
 use crate::error::{Error, ForgeError, Result, codes};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RuleOrigin {
+    Explicit,
+    Preset(PermissionPreset),
+}
 
 #[derive(Debug, Clone)]
 enum CompiledPattern {
@@ -55,6 +62,14 @@ impl CompiledPattern {
         }
     }
 
+    fn raw_str(&self) -> &str {
+        match self {
+            Self::Any => "*",
+            Self::Prefix { raw, .. } => raw,
+            Self::Exact(s) => s,
+        }
+    }
+
     fn raw_non_any(&self) -> Option<&str> {
         match self {
             Self::Any => None,
@@ -65,31 +80,52 @@ impl CompiledPattern {
 }
 
 #[derive(Debug, Clone)]
+struct TaggedPattern {
+    pattern: CompiledPattern,
+    origin: RuleOrigin,
+}
+
+impl TaggedPattern {
+    fn matches(&self, cmd: &str) -> bool {
+        self.pattern.matches(cmd)
+    }
+
+    fn describe(&self, verb: &str) -> String {
+        match self.origin {
+            RuleOrigin::Explicit => format!("explicit {verb} ({})", self.pattern.raw_str()),
+            RuleOrigin::Preset(p) => {
+                format!("preset:{} {verb} ({})", p.as_str(), self.pattern.raw_str())
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 struct CompiledWindowRules {
-    allow: Vec<CompiledPattern>,
-    deny: Vec<CompiledPattern>,
+    allow: Vec<TaggedPattern>,
+    deny: Vec<TaggedPattern>,
 }
 
 /// Compiled capability policy evaluated at the single IPC choke point (`kernel/ipc.rs`).
 #[derive(Debug, Clone)]
 pub(crate) struct PermissionPolicy {
     mode: PermissionMode,
-    allow: Vec<CompiledPattern>,
-    deny: Vec<CompiledPattern>,
+    allow: Vec<TaggedPattern>,
+    deny: Vec<TaggedPattern>,
     windows: HashMap<String, CompiledWindowRules>,
 }
 
 impl PermissionPolicy {
     pub(crate) fn compile(cfg: &PermissionsConfig) -> Result<Self> {
-        let allow = compile_list(&cfg.allow)?;
-        let deny = compile_list(&cfg.deny)?;
+        let allow = compile_with_presets(&cfg.presets, &cfg.allow, true)?;
+        let deny = compile_with_presets(&cfg.presets, &cfg.deny, false)?;
         let mut windows = HashMap::with_capacity(cfg.windows.len());
         for (label, w_ovr) in &cfg.windows {
             windows.insert(
                 label.clone(),
                 CompiledWindowRules {
-                    allow: compile_list(&w_ovr.allow)?,
-                    deny: compile_list(&w_ovr.deny)?,
+                    allow: compile_with_presets(&w_ovr.presets, &w_ovr.allow, true)?,
+                    deny: compile_with_presets(&w_ovr.presets, &w_ovr.deny, false)?,
                 },
             );
         }
@@ -101,9 +137,11 @@ impl PermissionPolicy {
         })
     }
 
-    /// Validates that configured patterns match at least one registered command (failing fast on
-    /// typos in `enforce` mode, or returning warnings in `permissive` mode), and emits a startup
-    /// diagnostic if `enforce` mode has an empty allow-list while user commands are registered.
+    /// Validates that explicitly configured patterns match at least one registered command
+    /// (failing fast on typos in `enforce` mode, or returning warnings in `permissive` mode),
+    /// and emits a startup diagnostic if `enforce` mode has an empty allow-list while user
+    /// commands are registered. Preset-contributed rules covering optional plugins are exempt
+    /// from unused-pattern errors.
     pub(crate) fn validate(
         &self,
         all_registered: &[&str],
@@ -111,15 +149,20 @@ impl PermissionPolicy {
     ) -> Result<Vec<String>> {
         let mut warnings = Vec::new();
 
-        let all_patterns = self.allow.iter().chain(self.deny.iter()).chain(
-            self.windows
-                .values()
-                .flat_map(|w| w.allow.iter().chain(w.deny.iter())),
-        );
+        let explicit_patterns = self
+            .allow
+            .iter()
+            .chain(self.deny.iter())
+            .chain(
+                self.windows
+                    .values()
+                    .flat_map(|w| w.allow.iter().chain(w.deny.iter())),
+            )
+            .filter(|t| t.origin == RuleOrigin::Explicit);
 
-        for pat in all_patterns {
-            if let Some(raw) = pat.raw_non_any()
-                && !all_registered.iter().any(|cmd| pat.matches(cmd))
+        for tagged in explicit_patterns {
+            if let Some(raw) = tagged.pattern.raw_non_any()
+                && !all_registered.iter().any(|cmd| tagged.matches(cmd))
             {
                 let msg = format!("permission pattern '{raw}' matches no registered command");
                 match self.mode {
@@ -153,25 +196,35 @@ impl PermissionPolicy {
     }
 
     /// Checks whether `window_label` is permitted to invoke `command`.
-    /// Deny rules always take precedence over allow rules.
+    /// Deny rules (global, preset, or per-window) always take precedence over allow rules.
     pub(crate) fn check(&self, window_label: &str, command: &str) -> Result<(), ForgeError> {
-        if self.deny.iter().any(|p| p.matches(command)) {
-            return Err(denied_error(
-                window_label,
-                command,
-                "command is explicitly blocked by [permissions].deny",
-            ));
+        if let Some(hit) = self.deny.iter().find(|p| p.matches(command)) {
+            let reason = match hit.origin {
+                RuleOrigin::Explicit => {
+                    "command is explicitly blocked by [permissions].deny".to_string()
+                }
+                RuleOrigin::Preset(preset) => format!(
+                    "command is blocked by security preset '{}' ({})",
+                    preset.as_str(),
+                    hit.pattern.raw_str()
+                ),
+            };
+            return Err(denied_error(window_label, command, &reason));
         }
         if let Some(win_rules) = self.windows.get(window_label)
-            && win_rules.deny.iter().any(|p| p.matches(command))
+            && let Some(hit) = win_rules.deny.iter().find(|p| p.matches(command))
         {
-            return Err(denied_error(
-                window_label,
-                command,
-                &format!(
+            let reason = match hit.origin {
+                RuleOrigin::Explicit => format!(
                     "command is explicitly blocked by [permissions.windows.{window_label}].deny"
                 ),
-            ));
+                RuleOrigin::Preset(preset) => format!(
+                    "command is blocked by window '{window_label}' preset '{}' ({})",
+                    preset.as_str(),
+                    hit.pattern.raw_str()
+                ),
+            };
+            return Err(denied_error(window_label, command, &reason));
         }
 
         if self.mode == PermissionMode::Permissive {
@@ -198,10 +251,71 @@ impl PermissionPolicy {
             Err(denied_error(window_label, command, &hint))
         }
     }
+
+    fn explain_one(&self, window_label: &str, command: &str) -> (bool, String) {
+        if let Some(hit) = self.deny.iter().find(|p| p.matches(command)) {
+            return (false, hit.describe("deny"));
+        }
+        if let Some(win_rules) = self.windows.get(window_label)
+            && let Some(hit) = win_rules.deny.iter().find(|p| p.matches(command))
+        {
+            return (
+                false,
+                format!("window:{window_label} {}", hit.describe("deny")),
+            );
+        }
+
+        if self.mode == PermissionMode::Permissive {
+            return (true, "permissive mode (default allow)".to_string());
+        }
+
+        if let Some(win_rules) = self.windows.get(window_label) {
+            if let Some(hit) = win_rules.allow.iter().find(|p| p.matches(command)) {
+                return (
+                    true,
+                    format!("window:{window_label} {}", hit.describe("allow")),
+                );
+            }
+            return (
+                false,
+                format!("default deny (not matched in [permissions.windows.{window_label}])"),
+            );
+        }
+
+        if let Some(hit) = self.allow.iter().find(|p| p.matches(command)) {
+            return (true, hit.describe("allow"));
+        }
+
+        (false, "default deny (enforce mode)".to_string())
+    }
 }
 
-fn compile_list(raw_list: &[String]) -> Result<Vec<CompiledPattern>> {
-    raw_list.iter().map(|s| CompiledPattern::parse(s)).collect()
+fn compile_with_presets(
+    presets: &[PermissionPreset],
+    explicit: &[String],
+    is_allow: bool,
+) -> Result<Vec<TaggedPattern>> {
+    let mut out = Vec::new();
+    for &preset in presets {
+        let rules = if is_allow {
+            preset.allow_rules()
+        } else {
+            preset.deny_rules()
+        };
+        for raw in rules {
+            out.push(TaggedPattern {
+                pattern: CompiledPattern::parse(raw)?,
+                origin: RuleOrigin::Preset(preset),
+            });
+        }
+    }
+    for raw in explicit {
+        out.push(TaggedPattern {
+            pattern: CompiledPattern::parse(raw)?,
+            origin: RuleOrigin::Explicit,
+        });
+    }
+    Ok(out)
 }
 
 fn denied_error(window: &str, command: &str, hint: &str) -> ForgeError {
@@ -214,4 +328,117 @@ fn denied_error(window: &str, command: &str, hint: &str) -> ForgeError {
         "window": window,
         "hint": hint,
     }))
+}
+
+/// Static capability audit comparing `forge.toml` `[permissions]` against the app's registered
+/// commands (shared by `forge inspect` and `forge verify`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PermissionAudit {
+    pub mode: PermissionMode,
+    /// Named security presets declared under `[permissions].presets`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<PermissionPreset>,
+    /// All registered commands permitted on the `"main"` window.
+    pub allowed_on_main: Vec<String>,
+    /// User/plugin commands (non-builtin) implicitly blocked on `"main"` (omitted from `allow` and not in `deny`).
+    pub denied_user_commands: Vec<String>,
+    /// Commands intentionally blocked via `[permissions].deny`, a security preset's deny list, or `[permissions.windows.main].deny`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explicitly_denied: Vec<String>,
+    /// Explicit rules in `[permissions].allow` matching zero registered commands (potential typos or stale entries).
+    pub unused_allow_rules: Vec<String>,
+    /// Permitted command names per configured `[permissions.windows.<label>]` override.
+    pub per_window_allowed: BTreeMap<String, Vec<String>>,
+}
+
+/// Effective decision and rule provenance for a single command on a window (`forge permissions explain`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PermissionDecision {
+    pub command: String,
+    pub builtin: bool,
+    pub allowed: bool,
+    pub reason: String,
+}
+
+/// Evaluates `[permissions]` against `exported` commands using FORGE's exact production
+/// [`PermissionPolicy`] engine.
+pub fn audit_permissions(
+    cfg: &PermissionsConfig,
+    exported: &[ExportedCommand],
+) -> Result<PermissionAudit> {
+    let policy = PermissionPolicy::compile(cfg)?;
+    let all_names: Vec<&str> = exported.iter().map(|c| c.name.as_str()).collect();
+
+    let mut allowed_on_main = Vec::new();
+    let mut denied_user_commands = Vec::new();
+    let mut explicitly_denied = Vec::new();
+    for cmd in exported {
+        let is_explicit_deny = policy.deny.iter().any(|p| p.matches(&cmd.name))
+            || policy
+                .windows
+                .get("main")
+                .is_some_and(|w| w.deny.iter().any(|p| p.matches(&cmd.name)));
+        if policy.check("main", &cmd.name).is_ok() {
+            allowed_on_main.push(cmd.name.clone());
+        } else if is_explicit_deny {
+            explicitly_denied.push(cmd.name.clone());
+        } else if !cmd.builtin {
+            denied_user_commands.push(cmd.name.clone());
+        }
+    }
+
+    let mut unused_allow_rules = Vec::new();
+    for tagged in policy
+        .allow
+        .iter()
+        .filter(|t| t.origin == RuleOrigin::Explicit)
+    {
+        if let Some(raw) = tagged.pattern.raw_non_any()
+            && !all_names.iter().any(|name| tagged.matches(name))
+        {
+            unused_allow_rules.push(raw.to_string());
+        }
+    }
+
+    let mut per_window_allowed = BTreeMap::new();
+    let mut window_labels: Vec<&String> = cfg.windows.keys().collect();
+    window_labels.sort();
+    for label in window_labels {
+        let allowed: Vec<String> = exported
+            .iter()
+            .filter(|cmd| policy.check(label, &cmd.name).is_ok())
+            .map(|cmd| cmd.name.clone())
+            .collect();
+        per_window_allowed.insert(label.clone(), allowed);
+    }
+
+    Ok(PermissionAudit {
+        mode: cfg.mode,
+        presets: cfg.presets.clone(),
+        allowed_on_main,
+        denied_user_commands,
+        explicitly_denied,
+        unused_allow_rules,
+        per_window_allowed,
+    })
+}
+
+/// Explains the effective allow/deny verdict and matching rule or preset for every command on `window_label`.
+pub fn explain_permissions(
+    cfg: &PermissionsConfig,
+    exported: &[ExportedCommand],
+    window_label: &str,
+) -> Result<Vec<PermissionDecision>> {
+    let policy = PermissionPolicy::compile(cfg)?;
+    let mut decisions = Vec::with_capacity(exported.len());
+    for cmd in exported {
+        let (allowed, reason) = policy.explain_one(window_label, &cmd.name);
+        decisions.push(PermissionDecision {
+            command: cmd.name.clone(),
+            builtin: cmd.builtin,
+            allowed,
+            reason,
+        });
+    }
+    Ok(decisions)
 }

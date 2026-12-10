@@ -2,6 +2,8 @@
   "use strict";
   const TOKEN = __FORGE_TOKEN__;
   const RUNTIME = __FORGE_RUNTIME__;
+  const ENGINE = __FORGE_ENGINE__;
+  const IS_CHROMIUM = __FORGE_IS_CHROMIUM__;
   const WINDOW_LABEL = __FORGE_WINDOW__;
   const SMOKE = __FORGE_SMOKE__;
   const listeners = new Map();
@@ -338,6 +340,8 @@
   Object.defineProperty(window, "forge", {
     value: Object.freeze({
       runtime: RUNTIME,
+      engine: ENGINE,
+      isChromium: IS_CHROMIUM,
       window: windowApi,
       screen: screenApi,
       invoke,
@@ -357,14 +361,46 @@
   window.addEventListener("DOMContentLoaded", () => {
     installUnifiedDragRegions();
     installNativeFileDropGuards();
-    invoke("__forge_drain_events").then((queued) => {
+    invoke("__forge_drain_events").then(async (queued) => {
       if (Array.isArray(queued)) {
         for (const [ev, payload] of queued) {
           dispatch(ev, payload);
         }
       }
       if (SMOKE) {
-        return invoke("__forge_ready", { ua: navigator.userAgent });
+        let rangeStatus = 0;
+        let streamOk = false;
+        try {
+          const rangeRes = await fetch("/index.html", {
+            headers: { Range: "bytes=0-15" }
+          });
+          const cr = rangeRes.headers.get("content-range") || "";
+          rangeStatus = cr.toLowerCase().startsWith("bytes 0-") ? rangeRes.status : 0;
+        } catch (err) {
+          console.error("[FORGE] smoke range probe failed:", err);
+        }
+        try {
+          let smokeStreamChunks = 0;
+          const handle = stream("__forge_smoke_stream", { probe: true }, (chunk) => {
+            if (chunk && typeof chunk.seq === "number") {
+              smokeStreamChunks += 1;
+            }
+          });
+          const streamRes = await handle.result;
+          streamOk = Boolean(
+            streamRes &&
+              streamRes.ok &&
+              typeof streamRes.stream_id === "string" &&
+              smokeStreamChunks >= 2
+          );
+        } catch (err) {
+          console.error("[FORGE] smoke stream probe failed:", err);
+        }
+        return invoke("__forge_ready", {
+          ua: navigator.userAgent,
+          range_status: rangeStatus,
+          stream_ok: streamOk
+        });
       }
     }).catch((err) => {
       console.error("[FORGE] bootstrap drain/smoke error:", err);

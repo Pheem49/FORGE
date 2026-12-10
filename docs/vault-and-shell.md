@@ -100,3 +100,10 @@ console.log(out.code, out.stdout);
 2. **Exact `${arg}` Arity & Flag-Injection Blocking:** Caller `args` must match the exact count of `"${arg}"` placeholders in `rule.args`. When `allow_flags = false` (the default), any caller-supplied value whose trimmed prefix starts with `'-'` is rejected with `400 FORGE_INVALID_PAYLOAD` (blocking attacks like `git --upload-pack=...`).
 3. **Canonical Sidecar Confinement:** When `sidecar = true`, `program` is resolved through `Sandbox::resolve_existing_file` anchored to `current_exe().parent()`, blocking `..` traversal and symlink escapes with `403`.
 4. **Pure-Rust Linux Secret Service:** On Linux, `VaultPlugin` uses `sync-secret-service` + `crypto-rust` (`zbus`), avoiding any C `libssl-dev` / OpenSSL build dependency.
+
+---
+
+## 5. Related v1.2 Capabilities (Local-First & AI Apps)
+
+- **Zero-Key-Leak HTTP / SSE Secret Injection:** Combine `VaultPlugin` with `HttpPlugin`'s `vault_headers` (`${vault:<key>}`) and `[http].allow_vault_keys` so API keys are injected strictly inside Rust and never touch the WebView JS heap (see [Local-First & AI Apps](local-ai-apps.md) and [Store, Autostart & HTTP](store-autostart-http.md)).
+- **Managed Background Daemons (`SidecarPlugin`):** For long-running local servers (`llama-server`, `whisper-server`, `ollama`, Python/MCP workers) requiring ephemeral ports, loopback `/health` probes, `sidecar:log` streaming, and automatic `App::on_exit` process-tree teardown, use `SidecarPlugin` (see [Local-First & AI Apps](local-ai-apps.md)).

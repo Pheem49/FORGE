@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -5,7 +6,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use ed25519_dalek::{Signer, SigningKey};
 use forge::manifest::{
-    UpdatePlatformEntry, canonical_update_signing_payload, current_updater_platform_key,
+    UpdatePlatformEntry, UpdateReleaseManifest, canonical_update_signing_payload,
+    current_updater_platform_key,
 };
 use sha2::{Digest, Sha256};
 
@@ -46,6 +48,14 @@ pub struct SignArtifactOptions {
 pub struct SignArtifactOutput {
     pub sig_file_path: PathBuf,
     pub entry: UpdatePlatformEntry,
+}
+
+#[derive(Debug, Clone)]
+pub struct MergeManifestsOptions {
+    pub input_manifests: Vec<PathBuf>,
+    pub out_path: PathBuf,
+    pub notes_override: Option<String>,
+    pub allow_overwrite: bool,
 }
 
 /// Generates a fresh CSPRNG-backed Ed25519 signing keypair.
@@ -188,6 +198,110 @@ pub fn run_sign_artifact(opts: &SignArtifactOptions) -> Result<SignArtifactOutpu
         sig_file_path,
         entry,
     })
+}
+
+/// Merges multiple per-OS signed `latest.json` [`UpdateReleaseManifest`] files (such as from a
+/// 3-OS Hybrid release matrix) into a single unified multi-platform `latest.json`.
+///
+/// Enforces identical SemVer `version` across all input manifests, rejects duplicate platform keys
+/// unless `opts.allow_overwrite` is set, and preserves every platform's Ed25519 signature intact
+/// without requiring the signing private key during merge.
+pub fn run_merge_manifests(opts: &MergeManifestsOptions) -> Result<UpdateReleaseManifest> {
+    if opts.input_manifests.is_empty() {
+        return Err(CliError::InvalidArgument(
+            "at least one input latest.json manifest path is required".into(),
+        ));
+    }
+
+    let mut expected_version: Option<String> = None;
+    let mut merged_notes: Option<String> = None;
+    let mut merged_pub_date: Option<String> = None;
+    let mut merged_platforms: BTreeMap<String, UpdatePlatformEntry> = BTreeMap::new();
+
+    for path in &opts.input_manifests {
+        let raw = fs::read_to_string(path).map_err(|e| CliError::Io {
+            path: path.clone(),
+            message: format!("failed to read update manifest: {e}"),
+        })?;
+        let parsed: UpdateReleaseManifest =
+            serde_json::from_str(&raw).map_err(|e| CliError::Manifest {
+                path: path.clone(),
+                message: format!("invalid update manifest JSON: {e}"),
+            })?;
+
+        let version = parsed.version.trim().to_string();
+        if version.is_empty() {
+            return Err(CliError::Manifest {
+                path: path.clone(),
+                message: "update manifest has an empty 'version' field".into(),
+            });
+        }
+        match &expected_version {
+            None => expected_version = Some(version),
+            Some(prev) if prev != &version => {
+                return Err(CliError::InvalidArgument(format!(
+                    "cannot merge update manifests with mismatched versions: expected '{prev}', found '{version}' in {}",
+                    path.display()
+                )));
+            }
+            Some(_) => {}
+        }
+
+        if merged_notes.is_none() {
+            merged_notes = parsed.notes.filter(|n| !n.trim().is_empty());
+        }
+        if merged_pub_date.is_none() {
+            merged_pub_date = parsed.pub_date.filter(|d| !d.trim().is_empty());
+        }
+
+        for (platform_key, entry) in parsed.platforms {
+            if merged_platforms.contains_key(&platform_key) && !opts.allow_overwrite {
+                return Err(CliError::InvalidArgument(format!(
+                    "duplicate platform key '{platform_key}' encountered while merging {} (pass --allow-overwrite to replace)",
+                    path.display()
+                )));
+            }
+            merged_platforms.insert(platform_key, entry);
+        }
+    }
+
+    if merged_platforms.is_empty() {
+        return Err(CliError::InvalidArgument(
+            "input manifests contained zero platform entries".into(),
+        ));
+    }
+
+    let unified = UpdateReleaseManifest {
+        version: expected_version.unwrap_or_default(),
+        notes: opts
+            .notes_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or(merged_notes),
+        pub_date: merged_pub_date,
+        platforms: merged_platforms,
+    };
+
+    if let Some(parent) = opts.out_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| CliError::Io {
+            path: parent.to_path_buf(),
+            message: format!("failed to create output directory for merged manifest: {e}"),
+        })?;
+    }
+
+    let rendered = serde_json::to_string_pretty(&unified).map_err(|e| {
+        CliError::InvalidArgument(format!("failed to serialize merged manifest: {e}"))
+    })?;
+    fs::write(&opts.out_path, format!("{rendered}\n")).map_err(|e| CliError::Io {
+        path: opts.out_path.clone(),
+        message: format!("failed to write merged manifest: {e}"),
+    })?;
+
+    Ok(unified)
 }
 
 fn write_restricted_secret_file(path: &Path, contents: &str) -> Result<()> {

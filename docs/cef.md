@@ -28,14 +28,24 @@ forge build --runtime cef
 
 ```toml
 [runtime]
-default = "cef" # "webview" | "cef"
+default = "webview" # "webview" | "cef"
+# Optional per-OS runtime overrides (for example, ship lightweight OS WebViews on
+# Windows & macOS while using Chromium CEF on Linux to avoid WebKitGTK quirks):
+linux = "cef"
+# windows = "webview"
+# macos = "webview"
+
+[runtime.cef]
+sandbox = "auto" # "auto" (default) | "enforce" | "disabled"
+# Optional CEF distribution override (defaults to forge::DEFAULT_CEF_VERSION):
+# version = "156.7.0+156.0.31"
 ```
 
 ### Cargo Feature Flags
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "0.5", default-features = false }
+forge = { package = "forge-app", version = "1.2", default-features = false }
 
 [features]
 default = ["webview"]
@@ -47,9 +57,11 @@ cef = ["forge/cef"]
 
 | Variable | Description |
 | :--- | :--- |
-| `FORGE_RUNTIME=cef` | Overrides `[runtime].default` at launch. |
+| `FORGE_RUNTIME=cef` | Overrides `[runtime]` (including per-OS overrides) at launch. |
+| `FORGE_CEF_SANDBOX=auto\|enforce\|disabled` | Overrides `[runtime.cef].sandbox` at launch. |
+| `FORGE_CEF_VERSION=<ver>` | Overrides `[runtime.cef].version` (defaults to `forge::DEFAULT_CEF_VERSION`). |
 | `CEF_PATH` | Path to extracted Chromium CEF binary distribution (automatically provisioned and cached by `forge dev` / `forge build` under `~/.cache/forge/cef/<version>/`). |
-| `FORGE_SMOKE_TEST=1` | Boots Chromium, verifies full `forge://localhost` + `POST /__forge_ipc/*` round-trip, prints User-Agent, and exits `0`. |
+| `FORGE_SMOKE_TEST=1` | Boots Chromium, verifies full `forge://localhost` IPC, HTTP `Range` (`206`), and `X-Forge-Stream-Id` streaming parity, prints summary, and exits `0`. |
 
 ---
 
@@ -92,7 +104,13 @@ Chromium spawns helper processes (`--type=renderer`, `--type=gpu-process`, `--ty
   `STANDARD | DISPLAY_ISOLATED | SECURE | CORS_ENABLED | FETCH_ENABLED`
   - **Why `DISPLAY_ISOLATED` instead of `LOCAL`:** In Chromium/CEF, `CEF_SCHEME_OPTION_LOCAL` applies `file://` semantics, turning the page origin into an opaque `'null'` origin and blocking same-origin `fetch('/__forge_ipc/...')` calls under CORS. Combining `STANDARD | SECURE | DISPLAY_ISOLATED | CORS_ENABLED | FETCH_ENABLED` preserves a genuine `forge://localhost` tuple origin for Fetch/IPC while preventing external web origins from framing or linking to `forge://` resources.
 - `PostData::elements` in `cef-rs` requires a pre-sized `vec![None; count]` buffer (`elements.len()` determines the maximum element count copied across C FFI).
-- On Linux, `Settings { no_sandbox: 1 }` is paired with `--disable-gpu-sandbox` while keeping Chromium's zygote intact (`--no-zygote` is intentionally avoided).
+- **Full Header Parity:** `CefHost` forwards all request headers from `cef::Request::header_map` (with `header_by_name` fallback) into `ProtocolRequest`, ensuring full parity with `WebViewHost` for `X-Forge-Token`, `X-Forge-Meta`, `X-Forge-Stream-Id` (`Channel<T>`), and HTTP `Range` (`206` / `416` media seeking).
+- **OS Process Sandbox Policy (`[runtime.cef].sandbox`):**
+  - `"auto"` (default): probes the host OS (Linux unprivileged user namespaces / setuid `chrome-sandbox`, macOS `libcef_sandbox.dylib`). Enables `no_sandbox = 0` whenever supported and falls back to `no_sandbox = 1` with a startup warning in restricted containers or unsupported hosts (`forge doctor` reports exact host status).
+  - `"enforce"`: fails closed at startup if the OS process sandbox cannot be enabled.
+  - `"disabled"`: explicitly opts out (`no_sandbox = 1`).
+- **Native macOS `.app` & Helper Bundling:** `forge build --runtime cef --format app` and `forge dev --runtime cef` on macOS natively stage `Contents/Frameworks/Chromium Embedded Framework.framework` and all five Chromium Helper `.app` bundles (`Helper (GPU)`, `Helper (Renderer)`, `Helper (Plugin)`, `Helper (Alerts)`, `Helper`) without requiring external `bundle-cef-app` binaries. Packaged macOS bundles load the framework relative to `Contents/Frameworks/` without needing `CEF_PATH`.
+- **Chromium Version Lifecycle:** `forge::DEFAULT_CEF_VERSION` is the single source of truth shared by `forge-app`, `forge-app-cli`, and CI, paired with a weekly automated update-check workflow (`.github/workflows/cef-update-check.yml`) that opens version-bump PRs verified by the 3-OS live CEF smoke test matrix.
 
 ### Window Identification & Native Desktop UI
 - `SchemeHandlerFactory::create` receives `browser: Option<&mut Browser>` with a stable `Browser::identifier()` (`Some(1)`, `Some(2)`, ...) for every asset and `fetch()` request, allowing multi-window routing to map browser IDs to FORGE window labels (falling back to `"main"` when `browser` is `None`).

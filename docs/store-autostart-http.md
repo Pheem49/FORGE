@@ -47,7 +47,9 @@ Perform Rust-side HTTP requests bypassing WebView CORS while enforcing strict or
 ```toml
 [http]
 allow_origins = ["https://api.github.com", "https://*.openai.com"]
-allow_http = false          # set true only if plain HTTP (e.g. http://localhost:*) is needed
+allow_http = false          # set true only if external plain HTTP is needed
+allow_localhost = true      # opt-in loopback HTTP (127.0.0.1 / localhost / [::1]) for local AI servers
+allow_vault_keys = ["openai_api_key"] # explicit allow-list for ${vault:<key>} header injection
 timeout_ms = 30000
 max_response_bytes = 10485760
 max_redirects = 5
@@ -71,9 +73,23 @@ console.log(res.status, res.ok, JSON.parse(res.body));
 const bytes = await window.forge.invoke("http.request_bytes", {
   url: "https://api.github.com/repos/Pheem49/FORGE/tarball",
 });
+
+// Zero-key-leak SSE streaming with cooperative cancellation (see docs/local-ai-apps.md)
+const handle = window.forge.stream(
+  "http.stream",
+  {
+    url: "https://api.openai.com/v1/chat/completions",
+    method: "POST",
+    vault_headers: { Authorization: "Bearer ${vault:openai_api_key}" },
+    sse: true,
+    body: JSON.stringify({ model: "gpt-4o-mini", stream: true, messages: [] }),
+  },
+  (event) => console.log(event)
+);
 ```
 
 ### Security Invariants
-- Empty `[http].allow_origins` denies all outbound requests by default.
+- Empty `[http].allow_origins` denies all external outbound requests by default (`allow_localhost = true` permits loopback `127.0.0.1` / `localhost` / `[::1]` only).
 - Non-HTTP(S) schemes (`file:`, `data:`, `ftp:`) and URL userinfo (`user@host`) are always rejected.
-- Every `3xx` redirect target is re-validated against `[http].allow_origins`, preventing SSRF redirects to internal hosts or metadata endpoints.
+- Every `3xx` redirect target is re-validated against `[http].allow_origins`, and sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`, and all `vault_headers`) are stripped automatically across origin changes.
+- `${vault:<key>}` templates in `vault_headers` are resolved strictly inside Rust against `[http].allow_vault_keys` so secrets never enter the WebView JavaScript heap.

@@ -37,6 +37,12 @@ FORGE is designed around **defense in depth** with secure defaults: untrusted or
    - Enforces HTTPS, monotonic SemVer comparison (anti-downgrade), SHA-256 integrity, and metadata-bound Ed25519 signatures (`v1\n<version>\n<platform>\n<url>\n<sha256>`).
 8. **FFI Panic Containment:**
    - Every async IPC handler runs inside `CatchUnwindFuture`, and every `on_exit` hook runs inside `catch_unwind`, preventing Rust panics from unwinding across GTK/WebKit/Chromium C++ FFI stacks.
+9. **OS Process Sandboxing (WebView vs. Chromium CEF):**
+   - **OS WebView (`--runtime webview`):** Inherits the native OS browser engine's renderer sandbox (WebView2 on Windows, WKWebView on macOS, WebKitGTK bubblewrap on Linux).
+   - **Chromium CEF (`--runtime cef`):** Controlled via `[runtime.cef].sandbox = "auto" | "enforce" | "disabled"` (or `FORGE_CEF_SANDBOX`):
+     - **Linux:** Enables Chromium's OS sandbox (`no_sandbox = 0`) automatically when unprivileged user namespaces or a setuid `chrome-sandbox` helper are available; falls back with a warning in restricted CI/AppArmor containers under `"auto"`, or fails startup under `"enforce"`.
+     - **macOS:** Loads `libcef_sandbox.dylib` in staged `.app` helper processes when sandbox is enabled.
+     - **Windows:** Static `cef_sandbox.lib` linkage is not yet enabled in FORGE's default Cargo build; `"auto"` falls back with a clear diagnostic warning, and `"enforce"` fails closed rather than silently running unsandboxed. Run `forge doctor --runtime cef` to verify host sandbox status.
 
 ---
 

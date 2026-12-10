@@ -4,6 +4,35 @@ Notable milestones for **FORGE** (*Write once. Choose your runtime. Ship anywher
 
 ---
 
+## v1.2.0 — CEF Hardening, Per-OS Hybrid Runtime, AI-Native Testing & Local-First AI Engine (2026-12-10)
+- **Full CEF Header Parity & Live Smoke Verification:**
+  - Fixed `CefHost` request header extraction to forward all headers via `cef::Request::header_map` (with `header_by_name` fallbacks), guaranteeing parity with `WebViewHost` for `X-Forge-Stream-Id` (`Channel<T>` streaming IPC), HTTP `Range` (`206` / `416` media seeking), `X-Forge-Meta`, and custom headers.
+  - Upgraded `FORGE_SMOKE_TEST=1` to verify real `Range: bytes=0-15` (`206`) and `__forge_smoke_stream` (`X-Forge-Stream-Id`) round-trips across both engines.
+- **Per-OS Hybrid Runtime (`--runtime hybrid`) & Native macOS CEF Bundling:**
+  - Added first-class `forge new --runtime hybrid --ci` scaffolding (OS WebView on Windows & macOS + bundled Chromium CEF on Linux, plus a pre-wired 3-OS GitHub Actions release workflow), `forge runtime` (`--json` / `--current`) matrix diagnostics, and `forge signer merge` to combine per-OS signed `latest.json` manifests into one unified OTA feed (`docs/hybrid-runtime.md`).
+  - Added concrete browser engine introspection in Rust (`RuntimeEngine`, `RuntimeResolution`, `RuntimeConfig::is_hybrid` / `matrix_for_host`) and JavaScript (`window.forge.engine`, `window.forge.isChromium`, and `engine()` / `isChromium()` in `forge-app-api`).
+  - Added native macOS CEF `.app` bundle staging (`Contents/Frameworks/Chromium Embedded Framework.framework` + all 5 Chromium Helper `.app` bundles) shared by `forge build --runtime cef --format app` and `forge dev --runtime cef`, eliminating the external `bundle-cef-app` requirement and enabling packaged macOS bundles to launch without `CEF_PATH`.
+  - Expanded CI live smoke testing to all 6 targets (`smoke-windows-cef`, `smoke-macos-cef`, `smoke-linux-cef`, plus WebView on all 3 OSes).
+- **"Axum for Desktop" & AI-Agent-Native Verification (`docs/ai-native-testing.md`):**
+  - Added composable `Router` (`.nest`, `.merge`, `.command_typed`, `.layer`), `Option<State<T>>` extractor, and zero-overhead `CommandMiddleware` (`CommandContext` / `CommandOutcome`) for cross-cutting logging, tracing, and auth guards.
+  - Upgraded `HeadlessApp` (`App::test_harness()`) with `ipc_trace()`, `assert_emitted::<T>()`, `assert_allowed()` / `assert_denied()`, and `PermissionPolicy::audit_permissions()`.
+  - Added `forge inspect [--json] [--check]`, `forge verify [--json] [--smoke]`, `forge new --ai` (generating tailored `AGENTS.md` + `build_app().test_harness()` tests in every template), and `mockTypedForgeIPC` in `forge-app-api/testing`.
+- **Battery-Included Local-First & AI Desktop Engine (`docs/sqlite.md`, `docs/local-ai-apps.md`):**
+  - Added opt-in bundled `SqlitePlugin` (`feature = "plugin-sqlite"`) with canonical `Sandbox` confinement, WAL mode, versioned Rust migrations, SQLite authorizer blocking `ATTACH`/`load_extension`/PRAGMA writes, read-only enforced `sqlite.query`, `State<AppDb>`, `SqlitePlugin::in_memory()`, FTS5, and pure-Rust hybrid cosine + BM25 Reciprocal Rank Fusion (`sqlite.vector_search`).
+  - Added zero-key-leak streaming HTTP/SSE (`http.stream`) to `HttpPlugin` with built-in RFC SSE parsing, cooperative mid-stream cancellation, `[http].allow_localhost` for Ollama/`llama-server`, and Rust-side `${vault:<key>}` header injection governed by `[http].allow_vault_keys`.
+  - Added `SidecarPlugin` (`plugin-sidecar`) for managed local daemons (`llama-server`, `whisper-server`, `ollama`, Python/MCP servers) with ephemeral port allocation, loopback health probes, `sidecar:log` streaming, process-group isolation, `App::on_exit` LIFO cleanup, and `MemorySidecarBackend`.
+  - Added official `forge new my-ai-app --template ai-local` starter template and typed `sqlite`, `http.stream`, and `sidecar` wrappers in `forge-app-api/plugins`.
+- **Zero-Config-Hell Security & All-in-One Batteries (`docs/zero-config-security.md`):**
+  - Added audited least-privilege `[permissions].presets` (`desktop-core`, `standard-ui`, `local-storage`, `local-ai` with automatic `deny = ["vault.get"]`), per-window preset support, and `forge permissions explain [--window] [--json]` showing exact rule provenance.
+  - Upgraded `forge permissions init` with `--preset`, least-privilege default denial of `vault.get` (opt-in `--include-secrets`), and non-destructive preservation of `[permissions.windows.*]`.
+  - Added automated CLI ↔ `forge-app` (Cargo) ↔ `forge-app-api` (npm) `MAJOR.MINOR` version-alignment guard in `forge doctor`, `forge inspect`, and `forge verify`.
+  - Added `forge schema [--out forge.schema.json]` emitting a Draft-07 JSON Schema for instant IDE autocomplete and typo checks in `forge.toml`.
+- **Configurable CEF OS Sandbox & Automated Chromium Version Lifecycle:**
+  - Added `[runtime.cef].sandbox = "auto" | "enforce" | "disabled"` (and `FORGE_CEF_SANDBOX`) with OS sandbox probing (`forge doctor --runtime cef` now reports pinned CEF version and OS sandbox capability).
+  - Centralized `forge::DEFAULT_CEF_VERSION` & `forge::CHROMIUM_MAJOR_VERSION` as a single source of truth with `[runtime.cef].version` / `FORGE_CEF_VERSION` override support and a weekly automated Chromium/CEF update-check workflow.
+- **Optional `#[derive(TsSchema)]` (`forge-app-derive`):**
+  - Added optional `derive` Cargo feature on `forge-app` (default off to keep core zero-proc-macro, enabled in `forge new` templates) providing serde-aware `#[derive(TsSchema)]` (`rename`, `rename_all`, `skip`, `default`, `flatten`, `transparent`, `tag`, `content`, `untagged`, generics, and self-referential types).
+
 ## v1.1.0 — Rust Auto-Rebuild, Scoped Local Assets & `forge-app-api` (2026-12-06)
 - **Rust Auto-Rebuild & Dev Server Lifecycle Hardening (`forge dev`):**
   - Added automatic Rust source watching (`src/`, `Cargo.toml`, `Cargo.lock`, `forge.toml` with 250ms debounce) that rebuilds and restarts the desktop binary **without restarting Vite**, recovering automatically from compile errors (`docs/dev-workflow.md`).

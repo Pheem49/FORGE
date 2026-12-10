@@ -44,7 +44,11 @@ Generate or refresh `[permissions]` automatically from your compiled `App` comma
 forge permissions init
 ```
 
-Under the hood, `forge permissions init` runs your binary with `FORGE_EXPORT_COMMANDS=<path>`, collects every registered user/plugin command without opening a window, and writes a clean `mode = "enforce"` allow-list into `forge.toml`.
+Under the hood, `forge permissions init` runs your binary with `FORGE_EXPORT_COMMANDS=<path>`, collects every registered user/plugin command without opening a window, writes a least-privilege `mode = "enforce"` policy (automatically placing `vault.get` in `deny` unless `--include-secrets` is passed), and preserves existing `[permissions.windows.*]` overrides.
+
+### Audited Security Presets & Rule Provenance (`v1.2`)
+- Use `[permissions].presets = ["desktop-core", "local-ai"]` (available presets: `desktop-core`, `standard-ui`, `local-storage`, `local-ai`) to replace boilerplate allow/deny lists with audited least-privilege profiles.
+- Run `forge permissions init --preset desktop-core --preset local-ai` or `forge permissions explain [--window <label>] [--json]` to inspect exact rule provenance. See [Zero-Config-Hell Security](zero-config-security.md) for the complete preset matrix.
 
 ### Rust Test Helpers
 

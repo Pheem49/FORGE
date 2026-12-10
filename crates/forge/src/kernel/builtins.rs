@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -156,7 +157,9 @@ impl_forge_schema!(struct EmitToReq {
     payload?: Value,
 });
 
-pub(crate) fn insert_builtin_commands(map: &mut HashMap<&'static str, Arc<dyn ErasedCommand>>) {
+pub(crate) fn insert_builtin_commands(
+    map: &mut HashMap<Cow<'static, str>, Arc<dyn ErasedCommand>>,
+) {
     register_default(map, "window.close", builtin_window_close);
     register_default(map, "window.destroy", builtin_window_destroy);
     register_default(map, "window.minimize", builtin_window_minimize);
@@ -189,14 +192,14 @@ pub(crate) fn insert_builtin_commands(map: &mut HashMap<&'static str, Arc<dyn Er
 }
 
 fn register_default<H, Marker>(
-    map: &mut HashMap<&'static str, Arc<dyn ErasedCommand>>,
+    map: &mut HashMap<Cow<'static, str>, Arc<dyn ErasedCommand>>,
     name: &'static str,
     handler: H,
 ) where
     H: TypedCommandHandler<Marker>,
     Marker: 'static,
 {
-    map.entry(name)
+    map.entry(Cow::Borrowed(name))
         .or_insert_with(|| Arc::new(TypedCommandEntry::new(handler)));
 }
 

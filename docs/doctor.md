@@ -21,10 +21,11 @@ forge doctor --runtime cef
 
 | Check Group | Tools / Libraries | Required When |
 | :--- | :--- | :--- |
+| **FORGE Version Alignment** | `forge-app-cli` ↔ `forge-app` (`Cargo.lock`/`Cargo.toml`) ↔ `forge-app-api` (`package.json`) | When `forge.toml` is present (`MAJOR.MINOR` must match) |
 | **Rust Toolchain** | `rustc`, `cargo` | Always |
 | **Linux WebView** | `webkit2gtk-4.1`, `gtk+-3.0` (`pkg-config`) | Linux + `webview` runtime |
 | **Linux Desktop UI** | `ayatana-appindicator3-0.1` (`pkg-config`) | Optional (`desktop-ui` feature) |
-| **Chromium CEF** | `cmake`, `ninja`, `clang`, `~/.cache/forge/cef` | `--runtime cef` (optional otherwise) |
+| **Chromium CEF** | `cmake`, `ninja`, `clang`, pinned CEF version, `~/.cache/forge/cef`, OS sandbox probe (`[runtime.cef].sandbox`) | `--runtime cef` (optional otherwise; sandbox required when `sandbox = "enforce"`) |
 | **Frontend HMR** | `node`, `npm` | `[dev]` commands configured in `forge.toml` |
 | **OS Bundlers** | `dpkg-deb`, `patchelf`, `appimagetool`, `makensis`, `hdiutil` | Optional (per target format) |
 

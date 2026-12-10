@@ -1,6 +1,6 @@
 [app]
 name = "forge-studio"
-version = "1.1.0"
+version = "1.2.0"
 description = "FORGE Studio — Local Notes & Streaming Assistant Reference App"
 identifier = "dev.forge.studio"
 assets = "ui"

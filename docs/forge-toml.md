@@ -2,6 +2,8 @@
 
 Both the `forge-app` runtime crate (`forge::Manifest`) and `forge-cli` share a single declarative schema for `forge.toml`.
 
+> **IDE Autocomplete & Validation:** Run `forge schema --out forge.schema.json` and add `#:schema ./forge.schema.json` to line 1 of `forge.toml` for instant autocomplete, hover docs, and typo checks in VS Code (Even Better TOML), Cursor, Zed, and Taplo (see [Zero-Config-Hell Security](zero-config-security.md)).
+
 ---
 
 ## Complete Example
@@ -43,6 +45,15 @@ create_on_startup = false
 
 [runtime]
 default = "webview" # "webview" | "cef"
+# Optional per-OS runtime overrides (e.g., ship lightweight OS WebViews on Windows/macOS
+# and bundled Chromium CEF on Linux):
+# linux = "cef"
+# windows = "webview"
+# macos = "webview"
+
+[runtime.cef]
+sandbox = "auto" # "auto" (default) | "enforce" | "disabled"
+# version = "156.7.0+156.0.31"
 
 [dev]
 url = "http://127.0.0.1:5173"
@@ -109,7 +120,9 @@ allow_flags = false
 | Variable | Effect |
 | :--- | :--- |
 | `FORGE_MANIFEST_DIR` | Directory containing `forge.toml` (defaults to `.`). |
-| `FORGE_RUNTIME` | Overrides `[runtime].default` (`webview` or `cef`). |
+| `FORGE_RUNTIME` | Overrides `[runtime]` (including per-OS overrides) (`webview` or `cef`). |
+| `FORGE_CEF_SANDBOX` | Overrides `[runtime.cef].sandbox` (`auto`, `enforce`, or `disabled`). |
+| `FORGE_CEF_VERSION` | Overrides `[runtime.cef].version` (defaults to `forge::DEFAULT_CEF_VERSION`). |
 | `FORGE_ASSETS_DIR` | Overrides `[app].assets`. |
 | `FORGE_DEV_URL` | Overrides `[dev].url` and enables the HTTP dev proxy. |
 | `FORGE_DEV_WATCH=1` | Enables local static file live reload / CSS hot swap. |

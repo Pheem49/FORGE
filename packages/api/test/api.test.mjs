@@ -4,8 +4,10 @@ import { afterEach, describe, it } from "node:test";
 import {
   convertFileSrc,
   emit,
+  engine,
   invoke,
   invokeBytes,
+  isChromium,
   isForge,
   isForgeError,
   listen,
@@ -13,9 +15,14 @@ import {
   runtime,
   stream
 } from "../dist/esm/index.js";
-import { dialog, store, vault } from "../dist/esm/plugins.js";
+import { dialog, http, sidecar, sqlite, store, vault } from "../dist/esm/plugins.js";
 import { displays, primary } from "../dist/esm/screen.js";
-import { clearMockForgeIPC, emitMockEvent, mockForgeIPC } from "../dist/esm/testing.js";
+import {
+  clearMockForgeIPC,
+  emitMockEvent,
+  mockForgeIPC,
+  mockTypedForgeIPC
+} from "../dist/esm/testing.js";
 import { createWindow, getCurrentWindow, listWindows } from "../dist/esm/window.js";
 
 describe("forge-app-api", () => {
@@ -26,6 +33,8 @@ describe("forge-app-api", () => {
   it("reports unavailable outside FORGE and throws structured FORGE_UNAVAILABLE error", () => {
     assert.equal(isForge(), false);
     assert.equal(runtime(), "unknown");
+    assert.equal(engine(), "unknown");
+    assert.equal(isChromium(), false);
     assert.throws(
       () => invoke("greet"),
       (err) => isForgeError(err) && err.code === "FORGE_UNAVAILABLE"
@@ -64,6 +73,8 @@ describe("forge-app-api", () => {
 
     assert.equal(isForge(), true);
     assert.equal(runtime(), "cef");
+    assert.equal(engine(), "cef");
+    assert.equal(isChromium(), true);
     assert.equal(await invoke("greet", { name: "FORGE" }), "hello FORGE");
 
     const raw = await invokeBytes("echo_bytes", new Uint8Array([9]));
@@ -106,5 +117,88 @@ describe("forge-app-api", () => {
 
     // Local asset URL conversion
     assert.equal(convertFileSrc("/home/user/clip.mp4"), "/__forge_asset/%2Fhome%2Fuser%2Fclip.mp4");
+  });
+
+  it("exposes concrete browser engine and isChromium() for Per-OS Hybrid apps", () => {
+    mockForgeIPC(() => null, { runtime: "webview", engine: "webview2" });
+    assert.equal(runtime(), "webview");
+    assert.equal(engine(), "webview2");
+    assert.equal(isChromium(), true);
+
+    mockForgeIPC(() => null, { runtime: "webview", engine: "wkwebview" });
+    assert.equal(engine(), "wkwebview");
+    assert.equal(isChromium(), false);
+
+    mockForgeIPC(() => null, { runtime: "webview", engine: "webkitgtk" });
+    assert.equal(engine(), "webkitgtk");
+    assert.equal(isChromium(), false);
+  });
+
+  it("supports schema-checked mockTypedForgeIPC and structured FORGE_MOCK_UNHANDLED errors", async () => {
+    mockTypedForgeIPC(
+      {
+        "notes.count": ({ folder }) => ({ folder, count: 42 })
+      },
+      { runtime: "cef", engine: "cef" }
+    );
+
+    const res = await invoke("notes.count", { folder: "inbox" });
+    assert.deepEqual(res, { folder: "inbox", count: 42 });
+
+    await assert.rejects(
+      () => invoke("notes.unknown", {}),
+      (err) => isForgeError(err) && err.code === "FORGE_MOCK_UNHANDLED"
+    );
+  });
+
+  it("supports sqlite, http.stream (SSE + vault_headers), and sidecar plugin wrappers", async () => {
+    mockForgeIPC((cmd, payload, meta) => {
+      if (cmd === "sqlite.query") return { columns: ["id", "title"], rows: [[1, "FORGE"]] };
+      if (cmd === "sqlite.execute") return { rows_affected: 1, last_insert_rowid: 1 };
+      if (cmd === "sqlite.transaction") return { results: [{ rows_affected: 1, last_insert_rowid: 2 }] };
+      if (cmd === "sqlite.vector_search") return [{ id: 1, score: 0.98, vector_score: 0.98, content: "Local AI" }];
+      if (cmd === "http.stream") {
+        meta.onMessage({ kind: "sse", event: "token", data: "Hello" });
+        meta.onMessage({ kind: "sse", event: "token", data: " FORGE" });
+        return { status: 200, ok: true, headers: {}, chunks: 2, cancelled: false };
+      }
+      if (cmd === "sidecar.start") {
+        return { name: payload.name, running: true, port: 18080, pid: 1234, base_url: "http://127.0.0.1:18080" };
+      }
+      if (cmd === "sidecar.list") {
+        return [{ name: "llm", running: true, port: 18080, pid: 1234, base_url: "http://127.0.0.1:18080" }];
+      }
+      return null;
+    });
+
+    const q = await sqlite.query("SELECT id, title FROM notes");
+    assert.deepEqual(q.rows, [[1, "FORGE"]]);
+    const ex = await sqlite.execute("INSERT INTO notes (title) VALUES (?)", ["Hello"]);
+    assert.equal(ex.rows_affected, 1);
+    const tx = await sqlite.transaction([{ sql: "INSERT INTO notes (title) VALUES (?)", params: ["Tx"] }]);
+    assert.equal(tx.results.length, 1);
+    const hits = await sqlite.vectorSearch({ table: "notes", query_embedding: [1, 0], limit: 5 });
+    assert.equal(hits[0].content, "Local AI");
+
+    const tokens = [];
+    const handle = http.stream(
+      {
+        url: "https://api.openai.com/v1/chat/completions",
+        method: "POST",
+        vault_headers: { Authorization: "Bearer ${vault:openai_api_key}" },
+        sse: true
+      },
+      (ev) => {
+        if (ev.kind === "sse") tokens.push(ev.data);
+      }
+    );
+    const summary = await handle.result;
+    assert.equal(summary.ok, true);
+    assert.equal(tokens.join(""), "Hello FORGE");
+
+    const svc = await sidecar.start("llm", { model_path: "/models/qwen.gguf" });
+    assert.equal(svc.running, true);
+    assert.equal(svc.base_url, "http://127.0.0.1:18080");
+    assert.equal((await sidecar.list()).length, 1);
   });
 });

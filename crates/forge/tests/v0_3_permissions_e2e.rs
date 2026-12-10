@@ -72,6 +72,7 @@ async fn evaluates_globs_deny_precedence_and_per_window_overrides() {
                 WindowPermissionOverride {
                     allow: vec!["greet".into()],
                     deny: Vec::new(),
+                    ..Default::default()
                 },
             );
         })

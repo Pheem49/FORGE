@@ -82,7 +82,7 @@ pub fn run_doctor<R: ProcessRunner>(opts: &DoctorOptions, runner: &R) -> DoctorR
     let effective_runtime = opts.runtime_filter.or_else(|| {
         loaded_manifest
             .as_ref()
-            .map(|m| RuntimeChoice::from(m.runtime.default))
+            .map(|m| RuntimeChoice::from(m.runtime.resolve_for_current_os()))
     });
     let webview_required = effective_runtime != Some(RuntimeChoice::Cef);
     let cef_required = effective_runtime == Some(RuntimeChoice::Cef);
@@ -99,6 +99,58 @@ pub fn run_doctor<R: ProcessRunner>(opts: &DoctorOptions, runner: &R) -> DoctorR
     });
 
     let mut checks = Vec::new();
+
+    // 0. Declarative Runtime Strategy (Single vs Per-OS Hybrid) & Version Alignment
+    if let Some(m) = &loaded_manifest {
+        let project_root = manifest_candidate
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let ver =
+            crate::version_guard::check_version_alignment(project_root, env!("CARGO_PKG_VERSION"));
+        if !ver.aligned {
+            checks.push(DoctorCheck {
+                name: "FORGE version alignment".to_string(),
+                status: CheckStatus::RequiredMissing,
+                detail: ver.summary_detail(),
+                hint: ver.fix_hint,
+            });
+        } else if ver.forge_app_version.is_some() || ver.forge_api_version.is_some() {
+            checks.push(DoctorCheck {
+                name: "FORGE version alignment".to_string(),
+                status: CheckStatus::Ok,
+                detail: ver.summary_detail(),
+                hint: None,
+            });
+        }
+
+        let cli_override = opts.runtime_filter.map(forge::manifest::RuntimeKind::from);
+        let res = m
+            .runtime
+            .resolve_detailed(std::env::consts::OS, cli_override, None);
+        let strategy = if m.runtime.is_hybrid() {
+            format!(
+                "hybrid (linux={}, windows={}, macos={})",
+                m.runtime.resolve_for_os("linux"),
+                m.runtime.resolve_for_os("windows"),
+                m.runtime.resolve_for_os("macos")
+            )
+        } else {
+            format!("single ({})", m.runtime.default)
+        };
+        checks.push(DoctorCheck {
+            name: "Runtime strategy".to_string(),
+            status: CheckStatus::Ok,
+            detail: format!(
+                "{strategy}; active on {}: {} ({} via {})",
+                res.os,
+                res.kind,
+                res.engine.display_name(),
+                res.source.label()
+            ),
+            hint: None,
+        });
+    }
 
     // 1. Core Rust Toolchain
     push_tool_check(
@@ -193,6 +245,20 @@ pub fn run_doctor<R: ProcessRunner>(opts: &DoctorOptions, runner: &R) -> DoctorR
         );
     }
 
+    let cef_version = loaded_manifest
+        .as_ref()
+        .map(|m| m.runtime.effective_cef_version().to_string())
+        .unwrap_or_else(|| forge::manifest::DEFAULT_CEF_VERSION.to_string());
+    checks.push(DoctorCheck {
+        name: "CEF pinned version".to_string(),
+        status: CheckStatus::Ok,
+        detail: format!(
+            "{cef_version} (Chromium {})",
+            forge::manifest::CHROMIUM_MAJOR_VERSION
+        ),
+        hint: None,
+    });
+
     let cef_cache_root = opts
         .cef_cache_dir_override
         .clone()
@@ -214,6 +280,35 @@ pub fn run_doctor<R: ProcessRunner>(opts: &DoctorOptions, runner: &R) -> DoctorR
             "not downloaded yet (auto-provisioned on first `--runtime cef` run)".to_string()
         },
         hint: None,
+    });
+
+    let cef_sandbox_probe = forge::manifest::probe_os_cef_sandbox();
+    let cef_sandbox_policy = loaded_manifest
+        .as_ref()
+        .map(|m| m.runtime.cef.sandbox)
+        .unwrap_or_default();
+    let sandbox_status = if cef_sandbox_probe.available {
+        CheckStatus::Ok
+    } else if cef_required && cef_sandbox_policy == forge::manifest::CefSandboxMode::Enforce {
+        CheckStatus::RequiredMissing
+    } else {
+        CheckStatus::OptionalMissing
+    };
+    checks.push(DoctorCheck {
+        name: "CEF OS sandbox".to_string(),
+        status: sandbox_status,
+        detail: format!(
+            "policy={}, {}",
+            cef_sandbox_policy, cef_sandbox_probe.reason
+        ),
+        hint: if cef_sandbox_probe.available {
+            None
+        } else {
+            Some(
+                "Set `[runtime.cef] sandbox = \"auto\"` (fallback) or `\"disabled\"` in forge.toml if running in restricted containers"
+                    .to_string(),
+            )
+        },
     });
 
     // 4. Frontend Node.js Toolchain

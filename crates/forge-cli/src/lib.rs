@@ -4,9 +4,14 @@ pub use bundle as build;
 pub mod cef_provisioner;
 pub mod dev;
 pub mod doctor;
+pub mod inspect;
 pub mod new;
 pub mod permissions;
+pub mod runtime_cmd;
+pub mod schema_cmd;
 pub mod signer;
+pub mod verify;
+pub mod version_guard;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -69,6 +74,49 @@ impl From<RuntimeKind> for RuntimeChoice {
     }
 }
 
+impl From<RuntimeChoice> for RuntimeKind {
+    fn from(choice: RuntimeChoice) -> Self {
+        match choice {
+            RuntimeChoice::Webview => Self::Webview,
+            RuntimeChoice::Cef => Self::Cef,
+        }
+    }
+}
+
+/// Declarative runtime strategy written into `forge.toml` by `forge new --runtime`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
+pub enum NewRuntimeStrategy {
+    /// Lightweight OS System WebView on all desktop platforms (`WebView2` / `WKWebView` / `WebKitGTK`)
+    #[default]
+    #[value(alias = "wry")]
+    Webview,
+    /// Bundled Chromium CEF on all desktop platforms
+    #[value(alias = "chromium")]
+    Cef,
+    /// Per-OS Hybrid Runtime: OS WebView on Windows & macOS, bundled Chromium CEF on Linux
+    #[value(alias = "per-os")]
+    Hybrid,
+}
+
+impl NewRuntimeStrategy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Webview => "webview",
+            Self::Cef => "cef",
+            Self::Hybrid => "hybrid",
+        }
+    }
+}
+
+impl From<RuntimeChoice> for NewRuntimeStrategy {
+    fn from(choice: RuntimeChoice) -> Self {
+        match choice {
+            RuntimeChoice::Webview => Self::Webview,
+            RuntimeChoice::Cef => Self::Cef,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
 pub enum TemplateChoice {
     #[default]
@@ -76,11 +124,14 @@ pub enum TemplateChoice {
     React,
     Vue,
     Svelte,
+    /// Local-First AI Workbench (SQLite FTS5, Zero-Key-Leak Vault + SSE Streaming, React + TS)
+    #[value(name = "ai-local")]
+    AiLocal,
 }
 
 impl TemplateChoice {
     pub fn uses_npm(self) -> bool {
-        matches!(self, Self::React | Self::Vue | Self::Svelte)
+        matches!(self, Self::React | Self::Vue | Self::Svelte | Self::AiLocal)
     }
 }
 
@@ -131,9 +182,17 @@ pub enum Commands {
         #[arg(long, value_enum, default_value_t = TemplateChoice::Vanilla)]
         template: TemplateChoice,
 
-        /// Default runtime written into `forge.toml`
-        #[arg(long, value_enum, default_value_t = RuntimeChoice::Webview)]
-        runtime: RuntimeChoice,
+        /// Runtime strategy written into `forge.toml` (`webview`, `cef`, or `hybrid`)
+        #[arg(long, value_enum, default_value_t = NewRuntimeStrategy::Webview)]
+        runtime: NewRuntimeStrategy,
+
+        /// Generate a ready-to-push `.github/workflows/release.yml` tailored to the chosen runtime strategy
+        #[arg(long)]
+        ci: bool,
+
+        /// Generate an `AGENTS.md` workflow guide tailored for AI coding agents (`forge verify`, `App::test_harness()`, `Router`)
+        #[arg(long)]
+        ai: bool,
 
         /// Optional local path to the `forge` crate
         #[arg(long)]
@@ -233,11 +292,98 @@ pub enum Commands {
         #[arg(long, value_enum)]
         runtime: Option<RuntimeChoice>,
     },
+    /// Inspect the declarative 3-OS runtime matrix and active host engine (`webview` / `cef` / `hybrid`)
+    Runtime {
+        /// Optional path to `forge.toml` (defaults to `./forge.toml`)
+        #[arg(long)]
+        manifest_path: Option<PathBuf>,
+
+        /// Preview resolution with an explicit CLI runtime override
+        #[arg(long, value_enum)]
+        runtime: Option<RuntimeChoice>,
+
+        /// Emit machine-readable JSON for CI workflows and scripts
+        #[arg(long)]
+        json: bool,
+
+        /// Print only the active runtime kind on this host (`webview` or `cef`)
+        #[arg(long)]
+        current: bool,
+    },
+    /// Inspect commands, permissions coverage, windows, and TS bindings sync (`--json` / `--check`)
+    Inspect {
+        /// Optional path to `forge.toml` (defaults to `./forge.toml`)
+        #[arg(long)]
+        manifest_path: Option<PathBuf>,
+
+        /// Override the runtime used while inspecting registered commands
+        #[arg(long, value_enum)]
+        runtime: Option<RuntimeChoice>,
+
+        /// Emit machine-readable JSON for AI coding agents and CI pipelines
+        #[arg(long)]
+        json: bool,
+
+        /// Exit with status code 1 if permission drift or stale TypeScript bindings are detected
+        #[arg(long)]
+        check: bool,
+    },
+    /// Single-command AI-agent & CI verification loop (`inspect --check` + `cargo test` + optional `--smoke`)
+    Verify {
+        /// Optional path to `forge.toml` (defaults to `./forge.toml`)
+        #[arg(long)]
+        manifest_path: Option<PathBuf>,
+
+        /// Override the runtime used during verification
+        #[arg(long, value_enum)]
+        runtime: Option<RuntimeChoice>,
+
+        /// Emit machine-readable JSON report for AI coding agents
+        #[arg(long)]
+        json: bool,
+
+        /// Also execute a live native window smoke test (`FORGE_SMOKE_TEST=1`)
+        #[arg(long)]
+        smoke: bool,
+
+        /// Skip checking whether `forge-commands.d.ts` is synchronized with Rust exports
+        #[arg(long)]
+        skip_bindings_check: bool,
+    },
+    /// Emit Draft-07 JSON Schema for `forge.toml` (enables IDE autocomplete & typo checks)
+    Schema {
+        /// Optional output path (e.g. `forge.schema.json`); prints to stdout when omitted
+        #[arg(long = "out")]
+        out: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum PresetChoice {
+    #[value(name = "desktop-core")]
+    DesktopCore,
+    #[value(name = "standard-ui")]
+    StandardUi,
+    #[value(name = "local-storage")]
+    LocalStorage,
+    #[value(name = "local-ai")]
+    LocalAi,
+}
+
+impl From<PresetChoice> for forge::manifest::PermissionPreset {
+    fn from(choice: PresetChoice) -> Self {
+        match choice {
+            PresetChoice::DesktopCore => Self::DesktopCore,
+            PresetChoice::StandardUi => Self::StandardUi,
+            PresetChoice::LocalStorage => Self::LocalStorage,
+            PresetChoice::LocalAi => Self::LocalAi,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
 pub enum PermissionsAction {
-    /// Inspect registered commands and generate a strict `[permissions]` allow-list in `forge.toml`
+    /// Inspect registered commands and generate a least-privilege `[permissions]` section in `forge.toml`
     Init {
         /// Optional path to `forge.toml` (defaults to `./forge.toml`)
         #[arg(long)]
@@ -246,6 +392,32 @@ pub enum PermissionsAction {
         /// Override the runtime used while inspecting commands
         #[arg(long, value_enum)]
         runtime: Option<RuntimeChoice>,
+
+        /// Security presets to declare under `[permissions].presets` (repeatable)
+        #[arg(long = "preset", value_enum)]
+        presets: Vec<PresetChoice>,
+
+        /// Allow `vault.get` in JS instead of denying it by default (weakens zero-key-leak isolation)
+        #[arg(long)]
+        include_secrets: bool,
+    },
+    /// Explain the effective allow/deny decision and matching preset or rule for every command
+    Explain {
+        /// Optional path to `forge.toml` (defaults to `./forge.toml`)
+        #[arg(long)]
+        manifest_path: Option<PathBuf>,
+
+        /// Override the runtime used while inspecting commands
+        #[arg(long, value_enum)]
+        runtime: Option<RuntimeChoice>,
+
+        /// Window label to evaluate (defaults to `main`)
+        #[arg(long)]
+        window: Option<String>,
+
+        /// Emit machine-readable JSON for AI coding agents and CI audits
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -281,5 +453,23 @@ pub enum SignerAction {
         /// Optional target `<os>-<arch>` override (defaults to current host platform)
         #[arg(long)]
         platform: Option<String>,
+    },
+    /// Merge multiple per-OS signed `latest.json` manifests into one unified multi-platform `latest.json`
+    Merge {
+        /// Input per-OS `latest.json` files produced by `forge build`
+        #[arg(required = true)]
+        manifests: Vec<PathBuf>,
+
+        /// Output path for the unified multi-platform `latest.json`
+        #[arg(long = "out", default_value = "latest.json")]
+        out: PathBuf,
+
+        /// Optional release notes override written into the merged manifest
+        #[arg(long)]
+        notes: Option<String>,
+
+        /// Allow later input manifests to overwrite duplicate platform keys
+        #[arg(long)]
+        allow_overwrite: bool,
     },
 }

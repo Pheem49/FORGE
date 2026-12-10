@@ -4,7 +4,14 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::cef_sandbox::{
+    CefSandboxDecision, CefSandboxStatus, decide_cef_sandbox, evaluate_linux_sandbox_probe,
+    probe_os_cef_sandbox,
+};
 use crate::error::{Error, Result};
+pub use crate::kernel::permissions::{
+    PermissionAudit, PermissionDecision, audit_permissions, explain_permissions,
+};
 
 /// Desktop rendering engine selected for the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -32,12 +39,130 @@ impl RuntimeKind {
             _ => None,
         }
     }
+
+    /// Resolves the concrete browser rendering engine used for this runtime on `os`
+    /// (`"linux"`, `"windows"`, `"macos"`).
+    pub fn engine_for_os(self, os: &str) -> RuntimeEngine {
+        match self {
+            Self::Cef => RuntimeEngine::Cef,
+            Self::Webview => match os {
+                "windows" => RuntimeEngine::WebView2,
+                "macos" => RuntimeEngine::WkWebView,
+                _ => RuntimeEngine::WebKitGtk,
+            },
+        }
+    }
+
+    /// Resolves the concrete browser rendering engine on the current host OS.
+    pub fn engine_for_current_os(self) -> RuntimeEngine {
+        self.engine_for_os(std::env::consts::OS)
+    }
 }
 
 impl fmt::Display for RuntimeKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// Concrete browser rendering engine executing the FORGE frontend UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuntimeEngine {
+    /// Microsoft Edge WebView2 (Chromium/Blink) on Windows.
+    WebView2,
+    /// Apple WKWebView (WebKit) on macOS.
+    WkWebView,
+    /// WebKitGTK (WebKit) on Linux.
+    WebKitGtk,
+    /// Bundled Chromium Embedded Framework (Blink/V8) on any desktop OS.
+    Cef,
+}
+
+impl RuntimeEngine {
+    /// Lowercase wire identifier exposed to JS (`window.forge.engine`) and CLI JSON output.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WebView2 => "webview2",
+            Self::WkWebView => "wkwebview",
+            Self::WebKitGtk => "webkitgtk",
+            Self::Cef => "cef",
+        }
+    }
+
+    /// Human-readable display label (for `forge runtime`, `forge doctor`, and `forge build`).
+    pub fn display_name(self) -> String {
+        match self {
+            Self::WebView2 => "Edge WebView2 (Chromium)".to_string(),
+            Self::WkWebView => "Apple WKWebView (WebKit)".to_string(),
+            Self::WebKitGtk => "WebKitGTK (WebKit)".to_string(),
+            Self::Cef => format!("Chromium {CHROMIUM_MAJOR_VERSION} (CEF)"),
+        }
+    }
+
+    /// Returns `true` when the active engine is Blink/Chromium-based (`WebView2` or `Cef`).
+    pub fn is_chromium(self) -> bool {
+        matches!(self, Self::WebView2 | Self::Cef)
+    }
+}
+
+impl fmt::Display for RuntimeEngine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Provenance explaining why a particular [`RuntimeKind`] was selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeSource {
+    /// Explicitly forced via CLI `--runtime <webview|cef>`.
+    CliFlag,
+    /// Overridden via `FORGE_RUNTIME` environment variable.
+    EnvVar,
+    /// Selected by `[runtime].linux` in `forge.toml`.
+    OsOverrideLinux,
+    /// Selected by `[runtime].windows` in `forge.toml`.
+    OsOverrideWindows,
+    /// Selected by `[runtime].macos` in `forge.toml`.
+    OsOverrideMacos,
+    /// Fell back to `[runtime].default` in `forge.toml`.
+    Default,
+}
+
+impl RuntimeSource {
+    /// Human-readable source label (e.g., `"[runtime].linux"` or `"--runtime"`).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CliFlag => "--runtime",
+            Self::EnvVar => "FORGE_RUNTIME",
+            Self::OsOverrideLinux => "[runtime].linux",
+            Self::OsOverrideWindows => "[runtime].windows",
+            Self::OsOverrideMacos => "[runtime].macos",
+            Self::Default => "[runtime].default",
+        }
+    }
+}
+
+/// Detailed runtime resolution outcome for a specific host OS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeResolution {
+    pub os: String,
+    pub kind: RuntimeKind,
+    pub engine: RuntimeEngine,
+    pub is_chromium: bool,
+    pub source: RuntimeSource,
+}
+
+/// One row of the declarative 3-OS runtime matrix (`linux`, `windows`, `macos`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeMatrixEntry {
+    pub os: String,
+    pub kind: RuntimeKind,
+    pub engine: RuntimeEngine,
+    pub is_chromium: bool,
+    pub source: RuntimeSource,
+    pub is_current_host: bool,
 }
 
 fn default_true() -> bool {
@@ -192,10 +317,171 @@ impl Default for WindowConfig {
     }
 }
 
+/// Canonical pinned CEF crate/distribution version (`<crate-version>+<chromium-cef-version>`).
+///
+/// Shared across `forge-app`, `forge-app-cli`, and CI cache keys as the single source of truth.
+pub const DEFAULT_CEF_VERSION: &str = "156.7.0+156.0.31";
+
+/// Chromium major version corresponding to [`DEFAULT_CEF_VERSION`].
+pub const CHROMIUM_MAJOR_VERSION: u32 = 156;
+
+/// OS process sandbox policy for the Chromium Embedded Framework (`--runtime cef`) engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum CefSandboxMode {
+    /// Enable the Chromium OS process sandbox when the host environment supports it; fall back
+    /// to unsandboxed mode with a startup warning in restricted containers or unsupported setups.
+    #[default]
+    Auto,
+    /// Fail startup immediately if the Chromium OS process sandbox cannot be enabled.
+    Enforce,
+    /// Explicitly disable the Chromium OS process sandbox (`no_sandbox = 1`).
+    #[serde(alias = "off", alias = "none")]
+    Disabled,
+}
+
+impl CefSandboxMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Enforce => "enforce",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "enforce" | "strict" | "required" => Some(Self::Enforce),
+            "disabled" | "off" | "none" | "false" => Some(Self::Disabled),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for CefSandboxMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Chromium Embedded Framework (`cef`) specific configuration (`[runtime.cef]` in `forge.toml`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CefConfig {
+    /// Process sandbox enforcement policy (`"auto"` | `"enforce"` | `"disabled"`).
+    pub sandbox: CefSandboxMode,
+    /// Optional CEF distribution version override (defaults to [`DEFAULT_CEF_VERSION`]).
+    pub version: Option<String>,
+}
+
+/// Desktop rendering runtime configuration (`[runtime]` in `forge.toml`).
+///
+/// Supports per-OS overrides so apps can ship lightweight OS WebViews on Windows/macOS while
+/// selecting Chromium (`cef`) on Linux (or vice versa) from a single `forge.toml`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RuntimeConfig {
     pub default: RuntimeKind,
+    /// Optional runtime override when running or bundling on Linux (`"webview"` | `"cef"`).
+    pub linux: Option<RuntimeKind>,
+    /// Optional runtime override when running or bundling on Windows (`"webview"` | `"cef"`).
+    pub windows: Option<RuntimeKind>,
+    /// Optional runtime override when running or bundling on macOS (`"webview"` | `"cef"`).
+    pub macos: Option<RuntimeKind>,
+    /// Chromium Embedded Framework (`cef`) runtime settings (`[runtime.cef]`).
+    pub cef: CefConfig,
+}
+
+impl RuntimeConfig {
+    /// Resolves the effective [`RuntimeKind`] for the specified target OS (`"linux"`, `"windows"`, `"macos"`).
+    pub fn resolve_for_os(&self, os: &str) -> RuntimeKind {
+        match os {
+            "linux" => self.linux.unwrap_or(self.default),
+            "windows" => self.windows.unwrap_or(self.default),
+            "macos" => self.macos.unwrap_or(self.default),
+            _ => self.default,
+        }
+    }
+
+    /// Resolves the effective [`RuntimeKind`] for the current host OS (`std::env::consts::OS`).
+    pub fn resolve_for_current_os(&self) -> RuntimeKind {
+        self.resolve_for_os(std::env::consts::OS)
+    }
+
+    /// Returns the configured CEF distribution version or [`DEFAULT_CEF_VERSION`].
+    pub fn effective_cef_version(&self) -> &str {
+        self.cef
+            .version
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .unwrap_or(DEFAULT_CEF_VERSION)
+    }
+
+    /// Returns `true` when the resolved runtimes across Linux, Windows, and macOS mix
+    /// `webview` and `cef` (Per-OS Hybrid Runtime).
+    pub fn is_hybrid(&self) -> bool {
+        let l = self.resolve_for_os("linux");
+        let w = self.resolve_for_os("windows");
+        let m = self.resolve_for_os("macos");
+        !(l == w && w == m)
+    }
+
+    /// Resolves the effective runtime, concrete browser engine, and provenance for `os`,
+    /// applying precedence: `cli_override > env_override > [runtime].<os> > [runtime].default`.
+    pub fn resolve_detailed(
+        &self,
+        os: &str,
+        cli_override: Option<RuntimeKind>,
+        env_override: Option<RuntimeKind>,
+    ) -> RuntimeResolution {
+        let (kind, source) = if let Some(k) = cli_override {
+            (k, RuntimeSource::CliFlag)
+        } else if let Some(k) = env_override {
+            (k, RuntimeSource::EnvVar)
+        } else {
+            match os {
+                "linux" => match self.linux {
+                    Some(k) => (k, RuntimeSource::OsOverrideLinux),
+                    None => (self.default, RuntimeSource::Default),
+                },
+                "windows" => match self.windows {
+                    Some(k) => (k, RuntimeSource::OsOverrideWindows),
+                    None => (self.default, RuntimeSource::Default),
+                },
+                "macos" => match self.macos {
+                    Some(k) => (k, RuntimeSource::OsOverrideMacos),
+                    None => (self.default, RuntimeSource::Default),
+                },
+                _ => (self.default, RuntimeSource::Default),
+            }
+        };
+        let engine = kind.engine_for_os(os);
+        RuntimeResolution {
+            os: os.to_string(),
+            kind,
+            engine,
+            is_chromium: engine.is_chromium(),
+            source,
+        }
+    }
+
+    /// Builds the 3-OS declarative runtime matrix (`linux`, `windows`, `macos`) with the
+    /// `current_os` row flagged as active.
+    pub fn matrix_for_host(&self, current_os: &str) -> [RuntimeMatrixEntry; 3] {
+        ["linux", "windows", "macos"].map(|os| {
+            let res = self.resolve_detailed(os, None, None);
+            RuntimeMatrixEntry {
+                os: os.to_string(),
+                kind: res.kind,
+                engine: res.engine,
+                is_chromium: res.is_chromium,
+                source: res.source,
+                is_current_host: os == current_os,
+            }
+        })
+    }
 }
 
 /// Optional frontend dev-server and Rust auto-rebuild settings (`[dev]` in `forge.toml`).
@@ -308,12 +594,128 @@ pub enum PermissionMode {
     Permissive,
 }
 
+/// Audited least-privilege capability preset expanded into `[permissions]` rules at compile time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PermissionPreset {
+    /// Core desktop windowing, events, and screen info (`window.*`, `event.*`, `screen.*`).
+    DesktopCore,
+    /// `desktop-core` plus native dialogs, clipboard, notifications, and safe URL opener.
+    StandardUi,
+    /// Sandboxed app filesystem, KV store, and SQLite (`fs.*`, `store.*`, `sqlite.*`).
+    LocalStorage,
+    /// Local-first AI apps (`sqlite.query/execute/vector_search`, `http.stream`, `vault.set/delete`,
+    /// `sidecar.*`) with automatic zero-key-leak `deny = ["vault.get"]`.
+    LocalAi,
+}
+
+impl PermissionPreset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DesktopCore => "desktop-core",
+            Self::StandardUi => "standard-ui",
+            Self::LocalStorage => "local-storage",
+            Self::LocalAi => "local-ai",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "desktop-core" | "desktop_core" => Some(Self::DesktopCore),
+            "standard-ui" | "standard_ui" => Some(Self::StandardUi),
+            "local-storage" | "local_storage" => Some(Self::LocalStorage),
+            "local-ai" | "local_ai" => Some(Self::LocalAi),
+            _ => None,
+        }
+    }
+
+    pub fn all() -> &'static [Self] {
+        &[
+            Self::DesktopCore,
+            Self::StandardUi,
+            Self::LocalStorage,
+            Self::LocalAi,
+        ]
+    }
+
+    pub fn summary(self) -> &'static str {
+        match self {
+            Self::DesktopCore => "Window controls, push events, and screen/display metadata",
+            Self::StandardUi => {
+                "desktop-core + native dialogs, clipboard, notifications, and safe URL opener"
+            }
+            Self::LocalStorage => "Sandboxed app filesystem, atomic KV store, and SQLite",
+            Self::LocalAi => {
+                "SQLite FTS5/vector, SSE http.stream, vault.set/delete, sidecars, and automatic deny on vault.get"
+            }
+        }
+    }
+
+    /// Least-privilege command allow patterns expanded by this preset.
+    pub fn allow_rules(self) -> &'static [&'static str] {
+        match self {
+            Self::DesktopCore => &["window.*", "event.*", "screen.*"],
+            Self::StandardUi => &[
+                "window.*",
+                "event.*",
+                "screen.*",
+                "dialog.*",
+                "clipboard.*",
+                "notification.*",
+                "opener.open_url",
+            ],
+            Self::LocalStorage => &[
+                "fs.*",
+                "store.*",
+                "sqlite.query",
+                "sqlite.execute",
+                "sqlite.transaction",
+                "sqlite.vector_search",
+            ],
+            Self::LocalAi => &[
+                "sqlite.query",
+                "sqlite.execute",
+                "sqlite.vector_search",
+                "http.stream",
+                "vault.set",
+                "vault.delete",
+                "sidecar.*",
+            ],
+        }
+    }
+
+    /// Automatic security deny rules enforced by this preset (deny always wins over allow).
+    pub fn deny_rules(self) -> &'static [&'static str] {
+        match self {
+            Self::LocalAi => &["vault.get"],
+            _ => &[],
+        }
+    }
+}
+
+impl fmt::Display for PermissionPreset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Per-window capability override (`[permissions.windows.<label>]`), replacing global `allow` for that window.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowPermissionOverride {
+    pub presets: Vec<PermissionPreset>,
     pub allow: Vec<String>,
     pub deny: Vec<String>,
+}
+
+impl WindowPermissionOverride {
+    pub fn effective_allow(&self) -> Vec<String> {
+        expand_preset_rules(&self.presets, &self.allow, true)
+    }
+
+    pub fn effective_deny(&self) -> Vec<String> {
+        expand_preset_rules(&self.presets, &self.deny, false)
+    }
 }
 
 /// Declarative command capability policy (`[permissions]` in `forge.toml`).
@@ -322,12 +724,24 @@ pub struct WindowPermissionOverride {
 #[serde(default)]
 pub struct PermissionsConfig {
     pub mode: PermissionMode,
+    /// Named least-privilege capability presets expanded before explicit `allow` / `deny` rules.
+    pub presets: Vec<PermissionPreset>,
     pub allow: Vec<String>,
     pub deny: Vec<String>,
     pub windows: BTreeMap<String, WindowPermissionOverride>,
 }
 
 impl PermissionsConfig {
+    /// Returns all effective global `allow` patterns (expanded from `presets` + explicit `allow`).
+    pub fn effective_allow(&self) -> Vec<String> {
+        expand_preset_rules(&self.presets, &self.allow, true)
+    }
+
+    /// Returns all effective global `deny` patterns (expanded from `presets` + explicit `deny`).
+    pub fn effective_deny(&self) -> Vec<String> {
+        expand_preset_rules(&self.presets, &self.deny, false)
+    }
+
     /// Convenience helper allowing all registered commands (`allow = ["*"]`).
     pub fn allow_all(&mut self) -> &mut Self {
         self.allow = vec!["*".to_string()];
@@ -339,6 +753,32 @@ impl PermissionsConfig {
         self.mode = PermissionMode::Permissive;
         self
     }
+}
+
+fn expand_preset_rules(
+    presets: &[PermissionPreset],
+    explicit: &[String],
+    is_allow: bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for preset in presets {
+        let rules = if is_allow {
+            preset.allow_rules()
+        } else {
+            preset.deny_rules()
+        };
+        for rule in rules {
+            if !out.iter().any(|existing| existing == rule) {
+                out.push((*rule).to_string());
+            }
+        }
+    }
+    for rule in explicit {
+        if !out.iter().any(|existing| existing == rule) {
+            out.push(rule.clone());
+        }
+    }
+    out
 }
 
 /// Named TypeScript declaration exported by a typed FORGE command (`export interface Foo { ... }`).
@@ -566,12 +1006,19 @@ fn default_http_max_redirects() -> usize {
 }
 
 /// Declarative origin allow-list and safety limits for `HttpPlugin` (`[http]` in `forge.toml`).
-/// Empty `allow_origins` denies all outbound requests by default.
+/// Empty `allow_origins` denies all outbound requests by default unless `allow_localhost = true`
+/// permits loopback (`127.0.0.1` / `localhost` / `[::1]`) local AI servers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HttpConfig {
     pub allow_origins: Vec<String>,
     pub allow_http: bool,
+    /// Opt-in allowance for plain HTTP requests to loopback hosts (`127.0.0.1`, `localhost`, `[::1]`)
+    /// such as local Ollama, `llama-server`, vLLM, or LM Studio without relaxing HTTPS for external hosts.
+    pub allow_localhost: bool,
+    /// Explicit allow-list of `VaultPlugin` secret keys permitted inside `vault_headers`
+    /// (`${vault:<key>}`) interpolation. Empty by default to prevent secret exfiltration.
+    pub allow_vault_keys: Vec<String>,
     #[serde(default = "default_http_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "default_http_max_response_bytes")]
@@ -585,6 +1032,8 @@ impl Default for HttpConfig {
         Self {
             allow_origins: Vec::new(),
             allow_http: false,
+            allow_localhost: false,
+            allow_vault_keys: Vec::new(),
             timeout_ms: default_http_timeout_ms(),
             max_response_bytes: default_http_max_response_bytes(),
             max_redirects: default_http_max_redirects(),

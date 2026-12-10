@@ -44,6 +44,7 @@ pub struct BuildOptions {
 
 #[derive(Debug, Clone)]
 pub struct BuildArtifacts {
+    pub runtime_resolution: forge::manifest::RuntimeResolution,
     pub app_dir: PathBuf,
     pub binary_path: PathBuf,
     pub icons: IconSet,
@@ -83,6 +84,12 @@ where
 {
     let (manifest_file, project_root, parsed) = load_manifest(opts.manifest_path.as_deref())?;
     let active_runtime = resolve_runtime(&parsed, opts.runtime_override);
+    let runtime_resolution = parsed.runtime.resolve_detailed(
+        std::env::consts::OS,
+        opts.runtime_override
+            .map(forge::manifest::RuntimeKind::from),
+        None,
+    );
 
     let cargo_toml_path = project_root.join("Cargo.toml");
     if !cargo_toml_path.is_file() {
@@ -171,7 +178,8 @@ where
     );
 
     let maybe_cef_dir = if active_runtime == RuntimeChoice::Cef {
-        let cef_dir = provisioner.ensure_cef_ready()?;
+        let cef_dir =
+            provisioner.ensure_cef_ready_for_version(parsed.runtime.cef.version.as_deref())?;
         let cef_str = cef_dir.to_string_lossy().into_owned();
         env.insert("CEF_PATH".to_string(), cef_str.clone());
         inject_library_search_path(&mut env, &cef_str);
@@ -260,6 +268,7 @@ where
     }
 
     let mut artifacts = BuildArtifacts {
+        runtime_resolution,
         app_dir: app_bundle_dir,
         binary_path: staged_bin,
         icons,
@@ -524,7 +533,7 @@ fn write_sha256sums(dist_root: &Path, files: &[PathBuf]) -> Result<Option<PathBu
     Ok(Some(out_path))
 }
 
-fn infer_binary_name(cargo_meta: &PartialCargoToml, fallback: &str) -> String {
+pub(crate) fn infer_binary_name(cargo_meta: &PartialCargoToml, fallback: &str) -> String {
     if let Some(first_bin) = cargo_meta.bin.first() {
         return first_bin.name.clone();
     }
@@ -534,7 +543,7 @@ fn infer_binary_name(cargo_meta: &PartialCargoToml, fallback: &str) -> String {
     fallback.to_string()
 }
 
-fn resolve_cargo_target_dir(project_root: &Path) -> PathBuf {
+pub(crate) fn resolve_cargo_target_dir(project_root: &Path) -> PathBuf {
     if let Ok(explicit) = std::env::var("CARGO_TARGET_DIR")
         && !explicit.trim().is_empty()
     {

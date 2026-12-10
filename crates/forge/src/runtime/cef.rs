@@ -20,17 +20,18 @@ use cef::{
     WrapLifeSpanHandler, WrapMenuButtonDelegate, WrapMenuModelDelegate, WrapResourceHandler,
     WrapSchemeHandlerFactory, WrapTask, WrapWindowDelegate, args::Args, rc::Rc,
 };
-use http::header::{CONTENT_TYPE, HeaderName, HeaderValue};
-use http::{HeaderMap, Method, Uri};
+use http::header::CONTENT_TYPE;
+use http::{Method, Uri};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+use crate::cef_sandbox::{CefSandboxDecision, decide_cef_sandbox, probe_os_cef_sandbox};
 use crate::config::{MenuConfig, TrayConfig};
 use crate::error::{Error, Result};
 use crate::kernel::ForgeKernel;
 use crate::runtime::{
     CloseDisposition, HostCommand, HostEvent, ProcessDisposition, ProtocolRequest,
-    ProtocolResponse, RuntimeHost, WindowOp, WindowSpec, emit_script,
+    ProtocolResponse, RuntimeHost, WindowOp, WindowSpec, build_protocol_headers, emit_script,
 };
 
 struct CefWindowEntry {
@@ -114,7 +115,11 @@ impl RuntimeHost for CefHost {
         init_cef_api_version()?;
 
         let args = Args::new();
-        let mut app = ForgeCefApp::new();
+
+        #[cfg(target_os = "macos")]
+        let _macos_sandbox = maybe_init_macos_helper_sandbox(&args);
+
+        let mut app = ForgeCefApp::new(false);
         let code = cef::execute_process(Some(args.as_main_args()), Some(&mut app), ptr::null_mut());
         if code >= 0 {
             Ok(ProcessDisposition::SubprocessExited(code))
@@ -129,15 +134,33 @@ impl RuntimeHost for CefHost {
     ) -> Result<()> {
         init_cef_api_version()?;
 
+        let sandbox_probe = probe_os_cef_sandbox();
+        let sandbox_decision = decide_cef_sandbox(
+            kernel.config.runtime.cef.sandbox,
+            &sandbox_probe,
+            kernel.smoke_test_enabled,
+        )
+        .map_err(Error::Runtime)?;
+
+        let sandbox_enabled = match sandbox_decision {
+            CefSandboxDecision::Enabled => true,
+            CefSandboxDecision::Disabled { warning } => {
+                if let Some(msg) = warning {
+                    eprintln!("[FORGE] {msg}");
+                }
+                false
+            }
+        };
+
         let args = Args::new();
-        let mut app = ForgeCefApp::new();
+        let mut app = ForgeCefApp::new(sandbox_enabled);
 
         let cache_dir = resolve_profile_cache_dir(&kernel.config.app.identifier);
         let _ = std::fs::create_dir_all(&cache_dir);
         let cache_str = cache_dir.to_string_lossy().into_owned();
 
         let settings = Settings {
-            no_sandbox: 1,
+            no_sandbox: c_int::from(!sandbox_enabled),
             root_cache_path: CefString::from(cache_str.as_str()),
             cache_path: CefString::from(cache_str.as_str()),
             log_severity: LogSeverity::WARNING,
@@ -382,24 +405,69 @@ fn populate_cef_menubar(menubar: &Panel, cfg: &MenuConfig, kernel: &Arc<ForgeKer
 
 fn init_cef_api_version() -> Result<()> {
     #[cfg(target_os = "macos")]
-    unsafe {
+    {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
-        let cef_dir = cef::sys::get_cef_dir()
-            .ok_or_else(|| Error::Runtime("macOS CEF framework directory not found".into()))?;
-        let framework_dir = cef_dir
-            .join(cef::sys::FRAMEWORK_PATH)
-            .canonicalize()
-            .map_err(|e| Error::Runtime(format!("failed to locate CEF framework: {e}")))?;
-        let c_path = CString::new(framework_dir.as_os_str().as_bytes())
-            .map_err(|e| Error::Runtime(format!("invalid framework path: {e}")))?;
-        if cef::sys::cef_load_library(c_path.as_ptr().cast()) != 1 {
-            return Err(Error::Runtime("failed to load macOS CEF framework".into()));
+        use std::path::PathBuf;
+        use std::sync::OnceLock;
+
+        static MACOS_CEF_LOADED: OnceLock<()> = OnceLock::new();
+        if MACOS_CEF_LOADED.get().is_none() {
+            const FRAMEWORK_REL: &str =
+                "Chromium Embedded Framework.framework/Chromium Embedded Framework";
+            let mut candidates: Vec<PathBuf> = Vec::new();
+            if let Ok(exe) = std::env::current_exe()
+                && let Some(dir) = exe.parent()
+            {
+                candidates.push(dir.join("../Frameworks").join(FRAMEWORK_REL));
+                candidates.push(dir.join("../../..").join(FRAMEWORK_REL));
+            }
+            if let Some(cef_dir) = cef::sys::get_cef_dir() {
+                candidates.push(cef_dir.join(cef::sys::FRAMEWORK_PATH));
+            }
+
+            let framework_path = candidates
+                .into_iter()
+                .find(|p| p.exists())
+                .ok_or_else(|| {
+                    Error::Runtime(
+                        "macOS Chromium Embedded Framework.framework not found (checked app bundle Contents/Frameworks and CEF_PATH)"
+                            .into(),
+                    )
+                })?
+                .canonicalize()
+                .map_err(|e| Error::Runtime(format!("failed to resolve CEF framework: {e}")))?;
+
+            let c_path = CString::new(framework_path.as_os_str().as_bytes())
+                .map_err(|e| Error::Runtime(format!("invalid framework path: {e}")))?;
+            if unsafe { cef::sys::cef_load_library(c_path.as_ptr().cast()) } != 1 {
+                return Err(Error::Runtime("failed to load macOS CEF framework".into()));
+            }
+            let _ = MACOS_CEF_LOADED.set(());
         }
     }
 
     let _ = cef::api_hash(cef::sys::CEF_API_VERSION_LAST, 0);
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn maybe_init_macos_helper_sandbox(args: &Args) -> Option<cef::sandbox::Sandbox> {
+    let raw_args: Vec<String> = std::env::args().collect();
+    let is_subprocess = raw_args.iter().any(|a| a.starts_with("--type="));
+    let disabled = raw_args.iter().any(|a| a == "--no-sandbox");
+    if !is_subprocess || disabled {
+        return None;
+    }
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let dylib = exe_dir
+        .join("../../../Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib");
+    if !dylib.is_file() {
+        return None;
+    }
+    let mut sandbox = cef::sandbox::Sandbox::new();
+    sandbox.initialize(args.as_main_args());
+    Some(sandbox)
 }
 
 fn resolve_profile_cache_dir(identifier: &str) -> std::path::PathBuf {
@@ -412,7 +480,9 @@ fn resolve_profile_cache_dir(identifier: &str) -> std::path::PathBuf {
 }
 
 cef::wrap_app! {
-    struct ForgeCefApp {}
+    struct ForgeCefApp {
+        sandbox_enabled: bool,
+    }
 
     impl App {
         fn on_before_command_line_processing(
@@ -422,7 +492,9 @@ cef::wrap_app! {
         ) {
             #[cfg(target_os = "linux")]
             if let Some(cmd) = command_line {
-                cmd.append_switch(Some(&CefString::from("disable-gpu-sandbox")));
+                if !self.sandbox_enabled {
+                    cmd.append_switch(Some(&CefString::from("disable-gpu-sandbox")));
+                }
                 let ozone_val = std::env::var("FORGE_CEF_OZONE_PLATFORM")
                     .ok()
                     .filter(|s| !s.trim().is_empty())
@@ -438,7 +510,13 @@ cef::wrap_app! {
                 }
             }
             #[cfg(not(target_os = "linux"))]
-            let _ = command_line;
+            {
+                if !self.sandbox_enabled
+                    && let Some(cmd) = command_line
+                {
+                    cmd.append_switch(Some(&CefString::from("no-sandbox")));
+                }
+            }
         }
 
         fn on_register_custom_schemes(&self, registrar: Option<&mut SchemeRegistrar>) {
@@ -1249,24 +1327,25 @@ fn extract_protocol_request(req: &mut Request, window_label: String) -> Protocol
     let raw_method = CefString::from(&req.method()).to_string();
     let method = Method::from_bytes(raw_method.as_bytes()).unwrap_or(Method::GET);
 
-    let mut headers = HeaderMap::new();
-    for name in [
+    let mut raw_multimap = CefStringMultimap::new();
+    req.header_map(Some(&mut raw_multimap));
+
+    let fallbacks = [
         "x-forge-token",
         "content-type",
         "sec-fetch-site",
         "x-forge-meta",
-    ] {
+        "x-forge-stream-id",
+        "range",
+        "if-none-match",
+    ]
+    .into_iter()
+    .map(|name| {
         let userfree = req.header_by_name(Some(&CefString::from(name)));
-        let val_str = CefString::from(&userfree).to_string();
-        if !val_str.is_empty()
-            && let (Ok(hn), Ok(hv)) = (
-                HeaderName::from_bytes(name.as_bytes()),
-                HeaderValue::from_str(&val_str),
-            )
-        {
-            headers.insert(hn, hv);
-        }
-    }
+        (name, CefString::from(&userfree).to_string())
+    });
+
+    let headers = build_protocol_headers(raw_multimap, fallbacks);
 
     let mut body = Vec::new();
     if let Some(post_data) = req.post_data() {

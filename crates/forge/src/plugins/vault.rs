@@ -163,6 +163,10 @@ impl Plugin for VaultPlugin {
     fn apply(self, app: App) -> App {
         let store = self.store;
         app.setup(move |ctx| {
+            let resolver_store = Arc::clone(&store);
+            ctx.insert_state(crate::plugins::VaultSecretResolver::new(
+                move |service, key| resolver_store.get(service, key),
+            ));
             ctx.insert_state(VaultState { store });
             Ok(())
         })

@@ -2,13 +2,14 @@
 resolver = "3"
 members = [
     "crates/forge",
+    "crates/forge-derive",
     "crates/forge-cli",
     "examples/hello-forge",
     "examples/forge-studio",
 ]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
@@ -36,6 +37,7 @@ muda = "0.22.0"
 notify = "9.0.0"
 notify-rust = "4.19.0"
 rfd = "0.18.0"
+rusqlite = { version = "0.37.0", features = ["bundled", "hooks"] }
 semver = "1.0.26"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0"

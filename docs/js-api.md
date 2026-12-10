@@ -18,7 +18,7 @@ npm install forge-app-api
 
 | Import Path | Exports |
 | :--- | :--- |
-| `forge-app-api` | `invoke`, `invokeBytes`, `stream`, `listen`, `once`, `emit`, `emitTo`, `convertFileSrc`, `runtime`, `isForge`, `isForgeError`, `ForgeCommandRegistry`, `ForgeStreamRegistry` |
+| `forge-app-api` | `invoke`, `invokeBytes`, `stream`, `listen`, `once`, `emit`, `emitTo`, `convertFileSrc`, `runtime`, `engine`, `isChromium`, `isForge`, `isForgeError`, `ForgeCommandRegistry`, `ForgeStreamRegistry` |
 | `forge-app-api/window` | `getCurrentWindow`, `createWindow`, `listWindows` |
 | `forge-app-api/screen` | `displays`, `primary` |
 | `forge-app-api/plugins` | `dialog`, `clipboard`, `notification`, `fs`, `store`, `log`, `autostart`, `http`, `vault`, `shell`, `opener`, `shortcut`, `deepLink`, `updater` |
@@ -48,7 +48,11 @@ if (files?.[0]) {
 }
 ```
 
+### Plugin Wrappers (`forge-app-api/plugins`)
+Includes typed wrappers for `dialog`, `clipboard`, `notification`, `fs`, `store`, `log`, `autostart`, `http` (`request`, `requestBytes`, `stream` with `vault_headers` & `sse`), `sqlite` (`query`, `execute`, `transaction`, `vectorSearch`), `sidecar` (`start`, `stop`, `restart`, `status`, `list`), `vault`, `shell`, `opener`, `shortcut`, `deepLink`, and `updater`.
+
 ### Unit Testing (Vitest / Jest / `node --test`)
+Use `mockForgeIPC(...)` for ad-hoc mocks or `mockTypedForgeIPC({ ... })` for schema-checked handler maps that fail fast with `FORGE_MOCK_UNHANDLED` on unexpected commands.
 
 ```ts
 import { afterEach, expect, test } from "vitest";

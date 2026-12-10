@@ -10,11 +10,13 @@ use tar::Archive;
 
 use crate::error::{Error, Result};
 pub use crate::manifest::{
-    AppMetaConfig, AssetsConfig, BundleConfig, CloseBehavior, DevConfig, DisplayInfo,
-    ExportedCommand, HttpConfig, LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig,
-    MenuItemConfig, NamedTsType, PermissionMode, PermissionsConfig, RuntimeConfig, RuntimeKind,
-    ShellCommandRule, ShellConfig, SubmenuConfig, Theme, ThemePreference, TrayConfig,
-    UpdaterConfig, WindowConfig, WindowPermissionOverride, WindowsSignConfig,
+    AppMetaConfig, AssetsConfig, BundleConfig, CHROMIUM_MAJOR_VERSION, CefConfig, CefSandboxMode,
+    CloseBehavior, DEFAULT_CEF_VERSION, DevConfig, DisplayInfo, ExportedCommand, HttpConfig,
+    LogLevel, LoggingConfig, MacOsSignConfig, Manifest, MenuConfig, MenuItemConfig, NamedTsType,
+    PermissionMode, PermissionPreset, PermissionsConfig, RuntimeConfig, RuntimeEngine, RuntimeKind,
+    RuntimeMatrixEntry, RuntimeResolution, RuntimeSource, ShellCommandRule, ShellConfig,
+    SubmenuConfig, Theme, ThemePreference, TrayConfig, UpdaterConfig, WindowConfig,
+    WindowPermissionOverride, WindowsSignConfig,
 };
 
 /// Resolved configuration for a FORGE application.
@@ -108,6 +110,7 @@ impl Config {
             Manifest::default()
         };
         let mut cfg = Config::from(manifest);
+        cfg.runtime.default = cfg.runtime.resolve_for_current_os();
 
         if let Ok(raw_runtime) = std::env::var("FORGE_RUNTIME")
             && !raw_runtime.trim().is_empty()
@@ -119,6 +122,24 @@ impl Config {
                         "invalid FORGE_RUNTIME value '{raw_runtime}' (expected 'webview' or 'cef')"
                     ),
                 })?;
+        }
+
+        if let Ok(raw_sandbox) = std::env::var("FORGE_CEF_SANDBOX")
+            && !raw_sandbox.trim().is_empty()
+        {
+            cfg.runtime.cef.sandbox =
+                CefSandboxMode::parse(&raw_sandbox).ok_or_else(|| Error::Config {
+                    path: None,
+                    message: format!(
+                        "invalid FORGE_CEF_SANDBOX value '{raw_sandbox}' (expected 'auto', 'enforce', or 'disabled')"
+                    ),
+                })?;
+        }
+
+        if let Ok(raw_cef_ver) = std::env::var("FORGE_CEF_VERSION")
+            && !raw_cef_ver.trim().is_empty()
+        {
+            cfg.runtime.cef.version = Some(raw_cef_ver.trim().to_string());
         }
 
         if let Ok(assets_override) = std::env::var("FORGE_ASSETS_DIR")
@@ -148,12 +169,12 @@ impl Config {
         if manifest_path.is_file()
             && let Ok(parsed) = Manifest::load(&manifest_path)
         {
-            return parsed.runtime.default;
+            return parsed.runtime.resolve_for_current_os();
         }
         if let Some(embedded_toml) = crate::kernel::EMBEDDED_MANIFEST_TOML
             && let Ok(parsed) = Manifest::parse(embedded_toml)
         {
-            return parsed.runtime.default;
+            return parsed.runtime.resolve_for_current_os();
         }
         RuntimeKind::Webview
     }

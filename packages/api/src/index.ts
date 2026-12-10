@@ -7,6 +7,8 @@
 
 export type ForgeRuntime = "webview" | "cef" | "unknown";
 
+export type ForgeEngine = "webview2" | "wkwebview" | "webkitgtk" | "cef" | "unknown";
+
 export type UnlistenFn = () => void;
 
 export interface ForgeError extends Error {
@@ -64,6 +66,8 @@ export interface ForgeBridgeScreenApi {
 
 export interface ForgeGlobalBridge {
   readonly runtime: string;
+  readonly engine?: string;
+  readonly isChromium?: boolean;
   readonly window: ForgeBridgeWindowApi;
   readonly screen: ForgeBridgeScreenApi;
   invoke<R = unknown>(command: string, payload?: unknown, meta?: unknown): Promise<R>;
@@ -111,6 +115,37 @@ export function runtime(): ForgeRuntime {
   const rt = getBridge().runtime;
   if (rt === "webview" || rt === "cef") return rt;
   return "unknown";
+}
+
+/**
+ * Returns the concrete browser engine executing this FORGE window
+ * (`"webview2"` on Windows WebView, `"wkwebview"` on macOS WebView, `"webkitgtk"` on Linux WebView,
+ * `"cef"` on bundled Chromium, or `"unknown"` outside FORGE).
+ */
+export function engine(): ForgeEngine {
+  if (!isForge()) return "unknown";
+  const b = getBridge();
+  const eng = b.engine;
+  if (eng === "webview2" || eng === "wkwebview" || eng === "webkitgtk" || eng === "cef") {
+    return eng;
+  }
+  if (b.runtime === "cef") return "cef";
+  return "unknown";
+}
+
+/**
+ * Returns `true` when the active browser engine is Chromium/Blink-based
+ * (`"webview2"` on Windows or `"cef"` on any OS), and `false` on WebKit (`"wkwebview"` / `"webkitgtk"`)
+ * or outside FORGE.
+ */
+export function isChromium(): boolean {
+  if (!isForge()) return false;
+  const b = getBridge();
+  if (typeof b.isChromium === "boolean") {
+    return b.isChromium;
+  }
+  const eng = engine();
+  return eng === "webview2" || eng === "cef";
 }
 
 /** Type guard for structured errors thrown by FORGE IPC calls. */

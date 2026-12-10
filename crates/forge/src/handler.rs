@@ -193,6 +193,16 @@ impl<T: Send + Sync + 'static> FromContext for State<T> {
 
 impl<T: Send + Sync + 'static> TypedFromContext for State<T> {}
 
+impl<T: Send + Sync + 'static> sealed::Sealed for Option<State<T>> {}
+
+impl<T: Send + Sync + 'static> FromContext for Option<State<T>> {
+    fn from_context(ctx: &InvokeContext) -> Result<Self, ForgeError> {
+        Ok(ctx.states.get::<T>().map(State))
+    }
+}
+
+impl<T: Send + Sync + 'static> TypedFromContext for Option<State<T>> {}
+
 impl<T: DeserializeOwned + Send + 'static> sealed::Sealed for Meta<T> {}
 
 impl<T: DeserializeOwned + Send + 'static> FromContext for Meta<T> {

@@ -425,12 +425,33 @@ where
         env.insert("FORGE_DEV_URL".to_string(), dev_url.trim().to_string());
     }
 
-    if active_runtime == RuntimeChoice::Cef {
-        let cef_dir = provisioner.ensure_cef_ready()?;
+    let maybe_cef_dir = if active_runtime == RuntimeChoice::Cef {
+        let cef_dir =
+            provisioner.ensure_cef_ready_for_version(parsed.runtime.cef.version.as_deref())?;
         let cef_str = cef_dir.to_string_lossy().into_owned();
         env.insert("CEF_PATH".to_string(), cef_str.clone());
         inject_library_search_path(&mut env, &cef_str);
+        Some(cef_dir)
+    } else {
+        None
+    };
+
+    #[cfg(target_os = "macos")]
+    if active_runtime == RuntimeChoice::Cef
+        && let Some(cef_dir) = maybe_cef_dir.as_deref()
+    {
+        return run_macos_cef_dev(
+            &project_root,
+            &cargo_toml_path,
+            &parsed,
+            opts,
+            cef_dir,
+            env,
+            runner,
+        );
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = maybe_cef_dir;
 
     let spec = CommandSpec {
         program: "cargo".to_string(),
@@ -453,6 +474,140 @@ where
     if code != 0 {
         return Err(CliError::ProcessFailed {
             command: format!("cargo {}", spec.args.join(" ")),
+            code,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn run_macos_cef_dev<R: ProcessRunner>(
+    project_root: &Path,
+    cargo_toml_path: &Path,
+    parsed: &Manifest,
+    opts: &DevOptions,
+    cef_dir: &Path,
+    env: BTreeMap<String, String>,
+    runner: &R,
+) -> Result<()> {
+    use crate::bundle::macos::cef_bundle::{MacCefBundleMeta, stage_macos_cef_dev_bundle};
+    use crate::bundle::{infer_binary_name, resolve_cargo_target_dir};
+
+    let cargo_meta = parse_cargo_toml(cargo_toml_path)?;
+    let bin_name = infer_binary_name(&cargo_meta, &parsed.app.name);
+    let feature_args = resolve_cargo_feature_args(cargo_toml_path, RuntimeChoice::Cef)?;
+    let mut build_args = vec!["build".to_string()];
+    build_args.extend(feature_args);
+    if opts.release {
+        build_args.push("--release".to_string());
+    }
+
+    let build_spec = CommandSpec {
+        program: "cargo".to_string(),
+        args: build_args,
+        current_dir: project_root.to_path_buf(),
+        env: env.clone(),
+    };
+
+    let profile = if opts.release { "release" } else { "debug" };
+    let target_dir = resolve_cargo_target_dir(project_root);
+    let built_binary = target_dir.join(profile).join(&bin_name);
+    let staging_root = target_dir.join("forge-dev-cef");
+    let meta = MacCefBundleMeta {
+        bin_name: &bin_name,
+        display_name: &parsed.window.title,
+        identifier: &parsed.app.identifier,
+        version: &parsed.app.version,
+    };
+
+    let build_and_stage = || -> Result<CommandSpec> {
+        let code = runner.run(&build_spec)?;
+        if code != 0 {
+            return Err(CliError::ProcessFailed {
+                command: format!("cargo {}", build_spec.args.join(" ")),
+                code,
+            });
+        }
+        let staged_exe = if built_binary.is_file() {
+            stage_macos_cef_dev_bundle(&staging_root, &built_binary, cef_dir, &meta)?
+        } else {
+            // In mocked ProcessRunner tests where `cargo build` does not write a real binary,
+            // fall back to the expected bundle executable path.
+            staging_root
+                .join(format!("{}.app", meta.display_name))
+                .join("Contents/MacOS")
+                .join(&bin_name)
+        };
+        Ok(CommandSpec {
+            program: staged_exe.to_string_lossy().into_owned(),
+            args: opts.app_args.clone(),
+            current_dir: project_root.to_path_buf(),
+            env: env.clone(),
+        })
+    };
+
+    let run_spec = build_and_stage()?;
+    let smoke_test_active = std::env::var("FORGE_SMOKE_TEST").ok().as_deref() == Some("1");
+    if opts.watch && !smoke_test_active {
+        if let Some(first_child) = runner.spawn_foreground(&run_spec)? {
+            let (_watcher, change_rx) = start_rust_watcher(project_root, &parsed.dev)?;
+            let _signal_guard = unix_proc::SignalGuard::install();
+            let mut running = Some(DevServerGuard::new(Some(first_child)));
+
+            loop {
+                if unix_proc::is_interrupted() {
+                    drop(running.take());
+                    return Ok(());
+                }
+
+                let mut restart_requested = false;
+                while change_rx.try_recv().is_ok() {
+                    restart_requested = true;
+                }
+
+                if restart_requested {
+                    eprintln!(
+                        "[forge dev] Rust source changed — rebuilding macOS CEF bundle and restarting app..."
+                    );
+                    drop(running.take());
+                    match build_and_stage() {
+                        Ok(next_spec) => match runner.spawn_foreground(&next_spec)? {
+                            Some(child) => running = Some(DevServerGuard::new(Some(child))),
+                            None => return Ok(()),
+                        },
+                        Err(err) => {
+                            eprintln!(
+                                "[forge dev] rebuild failed ({err}) — watching for Rust changes..."
+                            );
+                        }
+                    }
+                    continue;
+                }
+
+                if let Some(guard) = running.as_mut()
+                    && let Some(child) = guard.child.as_mut()
+                    && let Ok(Some(status)) = child.try_wait()
+                {
+                    guard.child = None;
+                    running = None;
+                    if status.success() || unix_proc::is_interrupted() {
+                        return Ok(());
+                    }
+                    eprintln!(
+                        "[forge dev] app exited with status {} — watching for Rust changes to rebuild...",
+                        status.code().unwrap_or(1)
+                    );
+                }
+
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    let code = runner.run(&run_spec)?;
+    if code != 0 {
+        return Err(CliError::ProcessFailed {
+            command: run_spec.program,
             code,
         });
     }
@@ -672,7 +827,7 @@ pub(crate) fn resolve_runtime(
     parsed: &Manifest,
     override_choice: Option<RuntimeChoice>,
 ) -> RuntimeChoice {
-    override_choice.unwrap_or_else(|| RuntimeChoice::from(parsed.runtime.default))
+    override_choice.unwrap_or_else(|| RuntimeChoice::from(parsed.runtime.resolve_for_current_os()))
 }
 
 pub(crate) fn resolve_cargo_feature_args(

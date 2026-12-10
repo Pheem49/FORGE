@@ -8,6 +8,7 @@ pub(crate) mod http;
 mod ipc;
 pub(crate) mod permissions;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use self::permissions::PermissionPolicy;
 use crate::config::{Config, unpack_tar_gz_assets};
 use crate::error::{Error, Result};
 use crate::handler::{ErasedCommand, StateMap};
+use crate::router::CommandMiddleware;
 #[cfg(feature = "dev-tools")]
 use crate::runtime::AppHandle;
 use crate::runtime::{ProtocolRequest, ProtocolResponse, WindowRegistry};
@@ -34,7 +36,8 @@ pub(crate) struct ForgeKernel {
     pub(crate) canonical_assets_root: Option<PathBuf>,
     pub(crate) asset_scope: Arc<AssetScope>,
     pub(crate) states: Arc<StateMap>,
-    pub(crate) commands: HashMap<&'static str, Arc<dyn ErasedCommand>>,
+    pub(crate) commands: HashMap<Cow<'static, str>, Arc<dyn ErasedCommand>>,
+    pub(crate) middlewares: Vec<Arc<dyn CommandMiddleware>>,
     pub(crate) permissions: PermissionPolicy,
     pub(crate) permission_warnings: Vec<String>,
     pub(crate) launch_token: String,
@@ -55,7 +58,8 @@ impl ForgeKernel {
         root_dir: &Path,
         mut config: Config,
         states: StateMap,
-        commands: HashMap<&'static str, Arc<dyn ErasedCommand>>,
+        commands: HashMap<Cow<'static, str>, Arc<dyn ErasedCommand>>,
+        middlewares: Vec<Arc<dyn CommandMiddleware>>,
         permissions: PermissionPolicy,
         permission_warnings: Vec<String>,
         registry: Arc<WindowRegistry>,
@@ -148,6 +152,7 @@ impl ForgeKernel {
             asset_scope,
             states: Arc::new(states),
             commands,
+            middlewares,
             permissions,
             permission_warnings,
             launch_token,

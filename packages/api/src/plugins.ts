@@ -55,17 +55,122 @@ export interface HttpRequestOptions {
   url: string;
   method?: string;
   headers?: Record<string, string>;
+  /**
+   * Optional headers containing `${vault:<key>}` placeholders resolved strictly inside Rust
+   * from `VaultPlugin` (governed by `[http].allow_vault_keys`). Secrets never touch JS.
+   */
+  vault_headers?: Record<string, string>;
   body?: string;
+  timeout_ms?: number;
+}
+
+export interface HttpStreamRequestOptions extends HttpRequestOptions {
+  /** When `true`, parses incoming `text/event-stream` frames into structured `sse` events. */
+  sse?: boolean;
 }
 
 export interface HttpResponse {
   status: number;
+  ok: boolean;
   headers: Record<string, string>;
   body: string;
 }
 
+export type HttpStreamEvent =
+  | { kind: "chunk"; text: string }
+  | { kind: "sse"; event?: string | null; data: string; id?: string | null };
+
+export interface HttpStreamSummary {
+  status: number;
+  ok: boolean;
+  headers: Record<string, string>;
+  chunks: number;
+  cancelled: boolean;
+}
+
 export const http = {
-  fetch: (req: HttpRequestOptions) => invoke<HttpResponse>("http.fetch", req)
+  request: (req: HttpRequestOptions) => invoke<HttpResponse>("http.request", req),
+  /** Alias for `http.request` kept for ergonomic compatibility. */
+  fetch: (req: HttpRequestOptions) => invoke<HttpResponse>("http.request", req),
+  requestBytes: (req: HttpRequestOptions) =>
+    invokeBytes("http.request_bytes", undefined, req),
+  stream: (
+    req: HttpStreamRequestOptions,
+    onEvent: (event: HttpStreamEvent) => void,
+    opts?: ForgeStreamOptions
+  ): ForgeStreamHandle<HttpStreamSummary> =>
+    stream<HttpStreamEvent, HttpStreamSummary>("http.stream", req, onEvent, opts)
+} as const;
+
+export type SqlParam = null | boolean | number | string | number[];
+
+export interface SqlQueryResult {
+  columns: string[];
+  rows: unknown[][];
+}
+
+export interface SqlExecuteResult {
+  rows_affected: number;
+  last_insert_rowid: number;
+}
+
+export interface SqlStatement {
+  sql: string;
+  params?: SqlParam[];
+}
+
+export interface SqlTransactionResult {
+  results: SqlExecuteResult[];
+}
+
+export interface VectorSearchOptions {
+  table: string;
+  id_column?: string;
+  embedding_column?: string;
+  content_column?: string;
+  query_embedding?: number[];
+  fts_table?: string;
+  fts_id_column?: string;
+  fts_query?: string;
+  limit?: number;
+  min_score?: number;
+}
+
+export interface VectorSearchHit {
+  id: unknown;
+  score: number;
+  vector_score?: number | null;
+  fts_rank?: number | null;
+  content?: string | null;
+}
+
+export const sqlite = {
+  query: (sql: string, params: SqlParam[] = []) =>
+    invoke<SqlQueryResult>("sqlite.query", { sql, params }),
+  execute: (sql: string, params: SqlParam[] = []) =>
+    invoke<SqlExecuteResult>("sqlite.execute", { sql, params }),
+  transaction: (statements: SqlStatement[]) =>
+    invoke<SqlTransactionResult>("sqlite.transaction", { statements }),
+  vectorSearch: (opts: VectorSearchOptions) =>
+    invoke<VectorSearchHit[]>("sqlite.vector_search", opts)
+} as const;
+
+export interface SidecarStatus {
+  name: string;
+  running: boolean;
+  port?: number | null;
+  pid?: number | null;
+  base_url?: string | null;
+}
+
+export const sidecar = {
+  start: (name: string, vars?: Record<string, string>) =>
+    invoke<SidecarStatus>("sidecar.start", { name, vars: vars ?? {} }),
+  stop: (name: string) => invoke<SidecarStatus>("sidecar.stop", { name }),
+  restart: (name: string, vars?: Record<string, string>) =>
+    invoke<SidecarStatus>("sidecar.restart", { name, vars: vars ?? {} }),
+  status: (name: string) => invoke<SidecarStatus>("sidecar.status", { name }),
+  list: () => invoke<SidecarStatus[]>("sidecar.list")
 } as const;
 
 export const vault = {

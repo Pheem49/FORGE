@@ -1,6 +1,8 @@
-# Testing FORGE Applications (`HeadlessApp` & Smoke Mode)
+# Testing FORGE Applications (`HeadlessApp`, `test_harness` & Smoke Mode)
 
 FORGE provides two complementary testing surfaces so desktop applications can verify 95%+ of their behavior in milliseconds without a display server, while still proving real native window creation and custom-scheme IPC in CI.
+
+> **New in v1.2:** For `App::test_harness()`, `ipc_trace()`, `assert_emitted::<T>()`, `assert_allowed()`/`assert_denied()`, `forge inspect --json`, `forge verify --json`, and schema-checked `mockTypedForgeIPC`, see **[AI-Native Testing & `Router`](ai-native-testing.md)**.
 
 ---
 

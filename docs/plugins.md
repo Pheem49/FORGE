@@ -18,6 +18,12 @@ FORGE ships modular, capability-gated desktop plugins under `forge::plugins`. Re
 | `UpdaterPlugin` | `plugin-updater` | `updater.*` | Ed25519-verified static OTA updates (see [Signing & Updater](signing-and-updater.md)). |
 | `VaultPlugin` | `plugin-vault` | `vault.*` | Native OS Keychain / Credential Manager secret storage (see [Vault & Shell](vault-and-shell.md)). |
 | `ShellPlugin` | `plugin-shell` | `shell.*` | Strict `[shell.commands]` template-validated subprocess & sidecar execution (see [Vault & Shell](vault-and-shell.md)). |
+| `SidecarPlugin` | `plugin-sidecar` | `sidecar.*` | Managed local daemon sidecars (`llama-server`, `ollama`, `python`) with ephemeral ports, health probes, `sidecar:log`, and `on_exit` teardown (see [Local-First & AI Apps](local-ai-apps.md)). |
+| `SqlitePlugin` | `plugin-sqlite` *(opt-in)* | `sqlite.*` | Bundled sandboxed SQLite with WAL, migrations, authorizer guard, FTS5, and pure-Rust hybrid vector search (see [SQLite](sqlite.md)). |
+| `StorePlugin` | `plugin-store` | `store.*` | Atomic JSON key-value store confined inside app data (see [Store, Autostart & HTTP](store-autostart-http.md)). |
+| `LogPlugin` | `plugin-log` | `log.*` | Rolling file logger and crash reports (see [Lifecycle & Logging](lifecycle-and-logging.md)). |
+| `AutostartPlugin` | `plugin-autostart` | `autostart.*` | Cross-OS launch-at-login integration (see [Store, Autostart & HTTP](store-autostart-http.md)). |
+| `HttpPlugin` | `plugin-http` | `http.*` | Allow-listed CORS-free HTTP/SSE streaming client with zero-key-leak `${vault:<key>}` injection (see [Store, Autostart & HTTP](store-autostart-http.md) and [Local-First & AI Apps](local-ai-apps.md)). |
 
 ---
 

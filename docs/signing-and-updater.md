@@ -22,8 +22,12 @@ forge signer keygen --out ~/.forge/updater.key
 # 2. Build signed OS installers and emit dist/latest.json
 forge build --format all \
   --updater-key ~/.forge/updater.key \
-  --updater-base-url https://github.com/org/my-app/releases/download/v0.4.0 \
+  --updater-base-url https://github.com/org/my-app/releases/download/v1.2.0 \
   --release-notes "Bug fixes and performance improvements"
+
+# 3. Merge per-OS signed manifests from a 3-OS CI matrix (e.g. Hybrid Linux CEF + Win/Mac WebView)
+forge signer merge dist-linux/latest.json dist-windows/latest.json dist-macos/latest.json \
+  --out dist/latest.json
 ```
 
 ### `forge.toml`

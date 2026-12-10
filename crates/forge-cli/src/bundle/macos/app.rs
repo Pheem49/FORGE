@@ -1,10 +1,12 @@
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::bundle::staged::{StagedApp, copy_dir_all, create_dir_all, set_executable};
+use crate::bundle::macos::cef_bundle::{
+    MacCefBundleMeta, MacCefLinkMode, stage_macos_cef_frameworks, xml_escape,
+};
+use crate::bundle::staged::{StagedApp, create_dir_all, set_executable};
 use crate::bundle::target::BundleTarget;
-use crate::dev::{CommandSpec, ProcessRunner};
+use crate::dev::ProcessRunner;
 use crate::{CliError, Result, RuntimeChoice};
 
 pub struct MacAppTarget;
@@ -116,43 +118,22 @@ impl BundleTarget for MacAppTarget {
         if app.runtime == RuntimeChoice::Cef
             && let Some(cef_dir) = &app.cef_dir
         {
-            if runner.has_tool("bundle-cef-app") {
-                let code = runner.run(&CommandSpec {
-                    program: "bundle-cef-app".to_string(),
-                    args: vec![
-                        "--cef-path".to_string(),
-                        cef_dir.to_string_lossy().into_owned(),
-                        app_bundle.to_string_lossy().into_owned(),
-                    ],
-                    current_dir: app.project_root.clone(),
-                    env: BTreeMap::new(),
-                })?;
-                if code != 0 {
-                    return Err(CliError::ProcessFailed {
-                        command: "bundle-cef-app".to_string(),
-                        code,
-                    });
-                }
-            } else {
-                let frameworks_dir = contents.join("Frameworks");
-                create_dir_all(&frameworks_dir)?;
-                let fw_src = cef_dir.join("Chromium Embedded Framework.framework");
-                if fw_src.is_dir() {
-                    copy_dir_all(
-                        &fw_src,
-                        &frameworks_dir.join("Chromium Embedded Framework.framework"),
-                    )?;
-                }
-            }
+            let _ = runner;
+            let meta = MacCefBundleMeta {
+                bin_name: &app.bin_name,
+                display_name: &app.manifest.window.title,
+                identifier: &app.manifest.app.identifier,
+                version: &app.manifest.app.version,
+            };
+            stage_macos_cef_frameworks(
+                &app_bundle,
+                &dst_bin,
+                cef_dir,
+                &meta,
+                MacCefLinkMode::Copy,
+            )?;
         }
 
         Ok(app_bundle)
     }
-}
-
-fn xml_escape(raw: &str) -> String {
-    raw.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }

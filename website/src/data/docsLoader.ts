@@ -25,6 +25,7 @@ const DOC_META: Record<string, { title: string; category: string; order: number 
   "stability-policy": { title: "1.0 Stability Policy", category: "Getting Started", order: 6 },
 
   cef: { title: "Chromium (CEF) Runtime", category: "Runtimes & Desktop UI", order: 10 },
+  "hybrid-runtime": { title: "Per-OS Hybrid Runtime", category: "Runtimes & Desktop UI", order: 10.5 },
   windows: { title: "Multi-Window & Lifecycle", category: "Runtimes & Desktop UI", order: 11 },
   "desktop-polish": { title: "Theme, Context Menu & Screen", category: "Runtimes & Desktop UI", order: 12 },
   "tray-and-menu": { title: "System Tray & Menus", category: "Runtimes & Desktop UI", order: 13 },
@@ -38,13 +39,17 @@ const DOC_META: Record<string, { title: string; category: string; order: number 
   "binary-ipc": { title: "Raw Binary IPC", category: "IPC & Plugins", order: 23 },
   "streaming-ipc": { title: "Streaming IPC (Channel<T>)", category: "IPC & Plugins", order: 24 },
   plugins: { title: "Native Plugins", category: "IPC & Plugins", order: 25 },
+  sqlite: { title: "SQLite, FTS5 & Vector Search", category: "IPC & Plugins", order: 25.5 },
+  "local-ai-apps": { title: "Local-First & AI Desktop Apps", category: "IPC & Plugins", order: 25.8 },
   "store-autostart-http": { title: "Store, Autostart & HTTP", category: "IPC & Plugins", order: 26 },
   "vault-and-shell": { title: "Vault & Sidecar Shell", category: "IPC & Plugins", order: 27 },
   "lifecycle-and-logging": { title: "Lifecycle, Logging & Range Assets", category: "IPC & Plugins", order: 28 },
 
   permissions: { title: "Capability Permissions", category: "Security & Testing", order: 30 },
+  "zero-config-security": { title: "Zero-Config-Hell Security & Presets", category: "Security & Testing", order: 30.5 },
   security: { title: "Security Threat Model", category: "Security & Testing", order: 31 },
   testing: { title: "Headless & Smoke Testing", category: "Security & Testing", order: 32 },
+  "ai-native-testing": { title: "Axum Router & AI-Native Testing", category: "Security & Testing", order: 32.5 },
   benchmarks: { title: "Benchmarks & Comparison", category: "Security & Testing", order: 33 },
 
   bundling: { title: "Cross-OS Bundling", category: "Distribution", order: 40 },
@@ -98,7 +103,7 @@ export const RELEASE_NOTES_DOC: DocPage = {
   category: "Distribution",
   order: 100,
   content: releaseNotesRaw,
-  excerpt: "Version history from v0.1.0 MVP through v1.1.0.",
+  excerpt: "Version history from v0.1.0 MVP through v1.2.0.",
 };
 
 export const DOC_CATEGORIES = [

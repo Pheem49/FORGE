@@ -18,6 +18,7 @@ path = "src/lib.rs"
 
 [features]
 default = ["webview", "dev-tools"]
+derive = ["dep:forge-derive"]
 webview = ["dep:tao", "dep:wry", "dep:dirs"]
 cef = ["dep:cef", "dep:dirs"]
 dev-tools = ["dep:notify", "dep:ureq"]
@@ -31,6 +32,8 @@ plugin-deep-link = []
 plugin-shortcut = ["dep:global-hotkey"]
 plugin-vault = ["dep:keyring"]
 plugin-shell = []
+plugin-sidecar = []
+plugin-sqlite = ["dep:rusqlite", "dep:dirs"]
 plugin-log = ["dep:dirs"]
 plugin-store = ["dep:dirs"]
 plugin-autostart = ["dep:dirs"]
@@ -53,6 +56,7 @@ plugins = [
     "plugin-shortcut",
     "plugin-vault",
     "plugin-shell",
+    "plugin-sidecar",
     "plugin-log",
     "plugin-store",
     "plugin-autostart",
@@ -68,6 +72,7 @@ dirs = { workspace = true, optional = true }
 ed25519-dalek = { workspace = true, optional = true }
 fd-lock.workspace = true
 flate2.workspace = true
+forge-derive = { package = "forge-app-derive", path = "../forge-derive", version = "1.2.0", optional = true }
 getrandom.workspace = true
 global-hotkey = { workspace = true, optional = true }
 http.workspace = true
@@ -77,6 +82,7 @@ muda = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
 notify-rust = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
+rusqlite = { workspace = true, optional = true }
 semver = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
@@ -91,6 +97,9 @@ wry = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

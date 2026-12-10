@@ -2,7 +2,11 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use forge::manifest::{ExportedCommand, Manifest};
+use forge::manifest::{
+    ExportedCommand, Manifest, PermissionDecision, PermissionMode, PermissionPreset,
+    explain_permissions,
+};
+use serde::Serialize;
 
 use crate::cef_provisioner::CefProvisioner;
 use crate::dev::{
@@ -11,10 +15,76 @@ use crate::dev::{
 };
 use crate::{CliError, Result, RuntimeChoice};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PermissionsInitOptions {
     pub manifest_path: Option<PathBuf>,
     pub runtime_override: Option<RuntimeChoice>,
+    /// Optional security presets (`desktop-core`, `standard-ui`, `local-storage`, `local-ai`)
+    /// written under `[permissions].presets`.
+    pub presets: Vec<PermissionPreset>,
+    /// When `false` (default), `vault.get` is placed in `[permissions].deny` rather than `allow`
+    /// to uphold zero-key-leak least-privilege security.
+    pub include_secrets: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PermissionsExplainOptions {
+    pub manifest_path: Option<PathBuf>,
+    pub runtime_override: Option<RuntimeChoice>,
+    pub window: Option<String>,
+}
+
+/// Structured rule-provenance report produced by `forge permissions explain`.
+#[derive(Debug, Clone, Serialize)]
+pub struct PermissionsExplainReport {
+    pub app_name: String,
+    pub window: String,
+    pub mode: PermissionMode,
+    pub presets: Vec<PermissionPreset>,
+    pub decisions: Vec<PermissionDecision>,
+}
+
+impl PermissionsExplainReport {
+    pub fn render_table(&self) -> String {
+        let mode_str = match self.mode {
+            PermissionMode::Enforce => "enforce",
+            PermissionMode::Permissive => "permissive",
+        };
+        let mut lines = Vec::new();
+        lines.push(format!(
+            "FORGE Permissions Explanation: {} (window='{}', mode={})",
+            self.app_name, self.window, mode_str
+        ));
+        lines.push("================================================================".to_string());
+        if !self.presets.is_empty() {
+            lines.push("Active presets:".to_string());
+            for preset in &self.presets {
+                let deny_note = if preset.deny_rules().is_empty() {
+                    String::new()
+                } else {
+                    format!(", deny=[{}]", preset.deny_rules().join(", "))
+                };
+                lines.push(format!(
+                    "  • {} -> allow=[{}]{}",
+                    preset.as_str(),
+                    preset.allow_rules().join(", "),
+                    deny_note
+                ));
+            }
+            lines.push(String::new());
+        }
+        for d in &self.decisions {
+            let verdict = if d.allowed { "ALLOW" } else { "DENY " };
+            lines.push(format!("  {verdict}  {:<28}  {}", d.command, d.reason));
+        }
+        lines.join("\n")
+    }
+
+    pub fn render_json(&self) -> Result<String> {
+        serde_json::to_string_pretty(self).map_err(|e| {
+            CliError::InvalidArgument(format!("failed to serialize permissions explain: {e}"))
+        })
+    }
 }
 
 /// Runs the user's FORGE binary in `FORGE_EXPORT_COMMANDS` mode via `ProcessRunner` and parses
@@ -69,7 +139,8 @@ where
     );
 
     if active_runtime == RuntimeChoice::Cef {
-        let cef_dir = provisioner.ensure_cef_ready()?;
+        let cef_dir =
+            provisioner.ensure_cef_ready_for_version(parsed.runtime.cef.version.as_deref())?;
         let cef_str = cef_dir.to_string_lossy().into_owned();
         env.insert("CEF_PATH".to_string(), cef_str.clone());
         inject_library_search_path(&mut env, &cef_str);
@@ -103,8 +174,19 @@ where
     Ok((manifest_file, project_root, parsed, commands))
 }
 
-/// Inspects all registered commands in a FORGE project and writes or updates a strict
-/// `[permissions]` allow-list inside `forge.toml`.
+fn pattern_matches(pattern: &str, cmd: &str) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    if let Some(stem) = pattern.strip_suffix(".*") {
+        return cmd.starts_with(&format!("{stem}."));
+    }
+    pattern == cmd
+}
+
+/// Inspects all registered commands in a FORGE project and writes or updates a strict,
+/// least-privilege `[permissions]` section inside `forge.toml` while preserving existing
+/// `deny` rules and `[permissions.windows.*]` overrides.
 pub fn run_permissions_init<P, R>(
     opts: &PermissionsInitOptions,
     provisioner: &P,
@@ -114,29 +196,76 @@ where
     P: CefProvisioner,
     R: ProcessRunner,
 {
-    let (manifest_file, _project_root, _parsed, exported) = inspect_project_commands(
+    let (manifest_file, _project_root, parsed, exported) = inspect_project_commands(
         opts.manifest_path.as_deref(),
         opts.runtime_override,
         provisioner,
         runner,
     )?;
 
+    let mut presets = opts.presets.clone();
+    if presets.is_empty() && !parsed.permissions.presets.is_empty() {
+        presets = parsed.permissions.presets.clone();
+    }
+    presets.sort();
+    presets.dedup();
+
+    let preset_allows: Vec<&str> = presets
+        .iter()
+        .flat_map(|p| p.allow_rules().iter().copied())
+        .collect();
+    let preset_denies: Vec<&str> = presets
+        .iter()
+        .flat_map(|p| p.deny_rules().iter().copied())
+        .collect();
+
+    let mut deny_entries: Vec<String> = parsed.permissions.deny.clone();
+    let has_vault_get = exported.iter().any(|c| c.name == "vault.get");
+    if has_vault_get
+        && !opts.include_secrets
+        && !preset_denies
+            .iter()
+            .any(|r| pattern_matches(r, "vault.get"))
+        && !deny_entries.iter().any(|r| pattern_matches(r, "vault.get"))
+    {
+        deny_entries.push("vault.get".to_string());
+    }
+    deny_entries.sort();
+    deny_entries.dedup();
+
     let mut allow_entries: Vec<String> = exported
         .iter()
         .filter(|c| !c.builtin)
         .map(|c| c.name.clone())
+        .filter(|name| {
+            // Never auto-allow commands covered by a preset or explicitly/safely denied.
+            !preset_allows.iter().any(|r| pattern_matches(r, name))
+                && !preset_denies.iter().any(|r| pattern_matches(r, name))
+                && !deny_entries.iter().any(|r| pattern_matches(r, name))
+        })
         .collect();
     allow_entries.sort();
     allow_entries.dedup();
-    allow_entries.push("window.*".to_string());
-    allow_entries.push("event.*".to_string());
+
+    if !preset_allows
+        .iter()
+        .any(|r| pattern_matches(r, "window.close"))
+    {
+        allow_entries.push("window.*".to_string());
+    }
+    if !preset_allows
+        .iter()
+        .any(|r| pattern_matches(r, "event.emit_all"))
+    {
+        allow_entries.push("event.*".to_string());
+    }
 
     let raw_toml = fs::read_to_string(&manifest_file).map_err(|e| CliError::Io {
         path: manifest_file.clone(),
         message: format!("failed to read forge.toml: {e}"),
     })?;
 
-    let rendered_section = render_permissions_toml(&allow_entries);
+    let rendered_section = render_permissions_toml(&presets, &allow_entries, &deny_entries);
     let updated_toml = upsert_permissions_section(&raw_toml, &rendered_section);
 
     fs::write(&manifest_file, updated_toml).map_err(|e| CliError::Io {
@@ -147,12 +276,68 @@ where
     Ok(allow_entries)
 }
 
-fn render_permissions_toml(allow_entries: &[String]) -> String {
-    let quoted: Vec<String> = allow_entries.iter().map(|s| format!("\"{s}\"")).collect();
-    format!(
-        "[permissions]\nmode = \"enforce\"\nallow = [\n  {},\n]\n",
-        quoted.join(",\n  ")
-    )
+/// Evaluates `[permissions]` (including `presets`, `allow`, `deny`, and `[permissions.windows.*]`)
+/// against all registered commands and explains every allow/deny decision with rule provenance.
+pub fn run_permissions_explain<P, R>(
+    opts: &PermissionsExplainOptions,
+    provisioner: &P,
+    runner: &R,
+) -> Result<PermissionsExplainReport>
+where
+    P: CefProvisioner,
+    R: ProcessRunner,
+{
+    let (manifest_file, _project_root, parsed, exported) = inspect_project_commands(
+        opts.manifest_path.as_deref(),
+        opts.runtime_override,
+        provisioner,
+        runner,
+    )?;
+
+    let window = opts.window.clone().unwrap_or_else(|| "main".to_string());
+    let decisions = explain_permissions(&parsed.permissions, &exported, &window).map_err(|e| {
+        CliError::Manifest {
+            path: manifest_file,
+            message: e.to_string(),
+        }
+    })?;
+
+    Ok(PermissionsExplainReport {
+        app_name: parsed.app.name,
+        window,
+        mode: parsed.permissions.mode,
+        presets: parsed.permissions.presets,
+        decisions,
+    })
+}
+
+fn render_permissions_toml(
+    presets: &[PermissionPreset],
+    allow_entries: &[String],
+    deny_entries: &[String],
+) -> String {
+    let mut lines = vec![
+        "[permissions]".to_string(),
+        "mode = \"enforce\"".to_string(),
+    ];
+    if !presets.is_empty() {
+        let preset_list: Vec<String> = presets
+            .iter()
+            .map(|p| format!("\"{}\"", p.as_str()))
+            .collect();
+        lines.push(format!("presets = [{}]", preset_list.join(", ")));
+    }
+    if allow_entries.is_empty() {
+        lines.push("allow = []".to_string());
+    } else {
+        let quoted: Vec<String> = allow_entries.iter().map(|s| format!("\"{s}\"")).collect();
+        lines.push(format!("allow = [\n  {},\n]", quoted.join(",\n  ")));
+    }
+    if !deny_entries.is_empty() {
+        let quoted: Vec<String> = deny_entries.iter().map(|s| format!("\"{s}\"")).collect();
+        lines.push(format!("deny = [\n  {},\n]", quoted.join(",\n  ")));
+    }
+    format!("{}\n", lines.join("\n"))
 }
 
 fn upsert_permissions_section(raw_toml: &str, new_section: &str) -> String {

@@ -23,19 +23,20 @@
 | **Bundle Size** | ~2–6 MB standalone / `.deb` / NSIS | Self-contained Chromium bundle / AppImage |
 | **Code Changes** | None | None |
 
-* **Zero Proc-Macros, End-to-End Typed, Binary & Streaming IPC:** Write standard `async fn` handlers with `State<T>`, `Meta<T>`, `RawBytes`, `Channel<T>`, `WindowHandle`, `AppHandle`, and `AppConfig` extractors—plus `App::command_typed` + `impl_forge_schema!` for automatic TypeScript `interface` & `ForgeStreamTypes` generation via `forge bindings`.
-* **Safe by Default (`[permissions]`):** Strict capability allow-list (`mode = "enforce"`), Same-Origin `forge://localhost` protocol, 256-bit `X-Forge-Token` CSRF protection, SSRF-checked `HttpPlugin`, and canonical symlink-safe sandboxing.
-* **Sub-ms Headless + 3-OS Live Smoke Testing:** Verify 95%+ of your app in `0.68 ms/boot` via `App::headless()` (`187k ops/sec` JSON IPC, `61 GiB/s` `RawBytes`), plus prove real native window & IPC execution across Linux (WebView + CEF), Windows, and macOS CI with `FORGE_SMOKE_TEST=1`.
-* **Trusted Cross-OS Bundler & OTA Updater:** `forge build` generates icons, embeds UI assets, packages `.deb`, `.AppImage`, `.tar.gz`, NSIS `.exe`, WiX v4 `.msi`, `.zip`, `.app`, `.dmg`, and macOS `--universal` fat binaries, code-signs & notarizes macOS/Windows builds, and emits Ed25519-signed `latest.json` manifests for `UpdaterPlugin`.
+* **Axum-Style Rust Backend + Optional `#[derive(TsSchema)]`, Binary & Streaming IPC:** Compose feature modules with `Router::nest`, `CommandMiddleware` (`.layer`), and plain `async fn` handlers using `State<T>`, `Option<State<T>>`, `Meta<T>`, `RawBytes`, `Channel<T>`, `WindowHandle`, `AppHandle`, and `AppConfig`—plus `App::command_typed` with `#[derive(TsSchema)]` (`features = ["derive"]`) or zero-macro `impl_forge_schema!` for automatic TypeScript typegen via `forge bindings`.
+* **Built for Local-First & AI Desktop Apps:** Bundled sandboxed `SqlitePlugin` (WAL + migrations + FTS5 + pure-Rust hybrid vector search), zero-key-leak SSE streaming (`VaultPlugin` → `http.stream` `${vault:<key>}` + `[http].allow_localhost`), managed `SidecarPlugin` daemons (`llama-server` / `ollama` / `python` with auto-port, health probes, and zero-orphan `on_exit` teardown), and `forge new --template ai-local`.
+* **AI-Agent-Native Sub-ms Headless Testing (`forge verify`):** Verify 95%+ of your desktop app in `0.68 ms/boot` via `App::test_harness()` (`ipc_trace()`, `assert_emitted::<T>()`, `assert_allowed()`/`assert_denied()`), single-command `forge verify --json` + `forge inspect --json`, `forge new --ai`, and 6-target 3-OS live smoke tests (`FORGE_SMOKE_TEST=1`).
+* **Zero-Config-Hell Security & All-in-One Batteries:** Single-file `forge.toml` with IDE autocomplete (`forge schema`), audited least-privilege presets (`presets = ["desktop-core", "local-ai"]`), `forge permissions explain`, 16 lockstep plugins in one `forge-app` crate with automated CLI ↔ Cargo ↔ npm version-alignment checks in `forge doctor` & `forge inspect`, 256-bit `X-Forge-Token` CSRF protection, configurable CEF OS sandbox, SSRF-checked `HttpPlugin`, SQLite authorizer confinement, and canonical symlink-safe sandboxing.
+* **Trusted Cross-OS Bundler & OTA Updater:** `forge build` generates icons, embeds UI assets, packages `.deb`, `.AppImage`, `.tar.gz`, NSIS `.exe`, WiX v4 `.msi`, `.zip`, native macOS CEF Helper `.app` bundles, `.dmg`, and macOS `--universal` fat binaries, code-signs & notarizes macOS/Windows builds, and emits/merges Ed25519-signed `latest.json` manifests for `UpdaterPlugin`.
 
 ---
 
 ## What It Can Do
 
-* **Dual Desktop Runtimes:** Switch between `webview` and `cef` via a single CLI flag (with automated `~/.cache/forge/cef` binary provisioning, unified `[data-forge-drag-region]` custom titlebars, SPA `spa_fallback`, and RFC 9110 HTTP `Range` media streaming).
+* **Dual & Per-OS Hybrid Runtimes:** Switch between `webview` and `cef` via a single CLI flag—or mix runtimes per OS in `forge.toml` (e.g., lightweight `webview` on Windows/macOS + bundled Chromium `cef` on Linux to avoid WebKitGTK quirks), with automated `~/.cache/forge/cef` provisioning, unified `[data-forge-drag-region]` custom titlebars, SPA `spa_fallback`, and RFC 9110 HTTP `Range` media streaming.
 * **Full Desktop UX Parity:** Declarative `[windows.<label>]`, close interception (`on_close = "close" | "hide" | "emit"`), `always_on_top`, Dark/Light Theme (`window:theme-changed`), Native Context Menus (`window.show_context_menu`), Screen/Display API (`screen.displays`), native OS file drag & drop (`window:file-drop`), `[tray]`, `[menu]`, single-instance lock, persistent window geometry, and LIFO `App::on_exit` graceful shutdown—across both `webview` and `cef`.
-* **Starter Templates & Typed DX:** `forge new` for `vanilla`, `react`, `vue`, and `svelte`, `forge bindings` for full Rust → TypeScript `.d.ts` interface & stream typegen, `forge signer keygen`, `forge permissions init`, and `forge doctor`.
-* **14 Native Desktop Plugins (`forge::plugins`):** File Dialogs, Clipboard, OS Notifications, Sandboxed Text/Binary App Storage, Atomic KV Store (`StorePlugin`), Rolling File Logger & Crash Reports (`LogPlugin`), Launch-at-Login (`AutostartPlugin`), Allow-Listed CORS-Free HTTP Client (`HttpPlugin`), OS Keychain (`VaultPlugin`), Allow-Listed Sidecar Execution & Live Streaming (`ShellPlugin`), Safe URL Opener, Global Shortcuts, Custom URI Deep Links (`myapp://`), and Signed Auto-Updater.
+* **Starter Templates & Typed DX:** `forge new` for `vanilla`, `react`, `vue`, `svelte`, and `ai-local` (Local-First AI Workbench), `--runtime hybrid --ci --ai`, `forge bindings`, `forge inspect`, `forge verify`, `forge runtime`, `forge signer keygen`/`merge`, `forge permissions init`, and `forge doctor`.
+* **16 Native Desktop Plugins (`forge::plugins`):** Sandboxed SQLite (`SqlitePlugin`: WAL + FTS5 + hybrid vector search), Managed Sidecar Daemons (`SidecarPlugin`), Allow-Listed CORS-Free HTTP & Zero-Key-Leak SSE Streaming (`HttpPlugin`), OS Keychain (`VaultPlugin`), Allow-Listed Subprocess Execution (`ShellPlugin`), File Dialogs, Clipboard, OS Notifications, Sandboxed App FS, Atomic KV Store, Rolling File Logger, Launch-at-Login, Safe URL Opener, Global Shortcuts, Custom URI Deep Links, and Ed25519 Signed Auto-Updater.
 
 ---
 
@@ -85,7 +86,7 @@ If you prefer wiring FORGE manually without `forge new`, add `forge-app` to your
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "1.0", features = ["plugins", "desktop-ui"] }
+forge = { package = "forge-app", version = "1.2", features = ["derive", "plugins", "desktop-ui"] }
 ```
 
 ---
@@ -95,8 +96,11 @@ forge = { package = "forge-app", version = "1.0", features = ["plugins", "deskto
 ### 1. Scaffold a New Project
 
 ```bash
-# Templates: vanilla | react | vue | svelte
-forge new my-app --template react
+# Templates: vanilla | react | vue | svelte | ai-local
+# Runtimes:  webview | cef | hybrid (OS WebView on Win/Mac + Chromium CEF on Linux)
+forge new my-app --template react --runtime hybrid --ci --ai
+# Or scaffold a Local-First AI Workbench (SQLite FTS5 + Zero-Key-Leak Vault/SSE):
+forge new my-ai-app --template ai-local --runtime hybrid --ai
 cd my-app
 npm install
 ```
@@ -159,6 +163,7 @@ forge build --format all
 * [Getting Started](docs/getting-started.md) · [Release Notes](RELEASE_NOTES.md) · [Architecture Guide](docs/architecture.md) · [`forge.toml` Reference](docs/forge-toml.md)
 * [Multi-Window & Lifecycle](docs/windows.md) · [Desktop Polish (Theme, Context Menu, Screen)](docs/desktop-polish.md) · [Native File Drop](docs/file-drop.md) · [Raw Binary IPC](docs/binary-ipc.md) · [Streaming IPC (`Channel<T>`)](docs/streaming-ipc.md) · [Lifecycle, Logging & Range Assets](docs/lifecycle-and-logging.md) · [Native Plugins](docs/plugins.md) · [Store, Autostart & HTTP](docs/store-autostart-http.md) · [Vault & Sidecar Shell](docs/vault-and-shell.md) · [Code Signing & Updater](docs/signing-and-updater.md)
 * [System Tray & Menus](docs/tray-and-menu.md) · [Single-Instance Lock](docs/single-instance.md) · [Window State](docs/window-state.md)
-* [Capability Permissions](docs/permissions.md) · [Cross-OS Bundling](docs/bundling.md) · [Cross-OS Verification, MSI & Universal](docs/cross-os-verification.md) · [Chromium (`cef`) Runtime](docs/cef.md)
+* [Capability Permissions](docs/permissions.md) · [Zero-Config-Hell Security](docs/zero-config-security.md) · [Per-OS Hybrid Runtime](docs/hybrid-runtime.md) · [AI-Native Testing & `Router`](docs/ai-native-testing.md) · [SQLite, FTS5 & Vector Search](docs/sqlite.md) · [Local-First & AI Desktop Apps](docs/local-ai-apps.md)
+* [Cross-OS Bundling](docs/bundling.md) · [Cross-OS Verification, MSI & Universal](docs/cross-os-verification.md) · [Chromium (`cef`) Runtime](docs/cef.md) · [TypeScript SDK (`forge-app-api`)](docs/js-api.md)
 * [Typed TS Bindings](docs/typed-bindings.md) · [`forge doctor`](docs/doctor.md) · [Testing & Smoke Mode](docs/testing.md) · [Releasing](docs/releasing.md)
 * [Security Threat Model](docs/security.md) · [Benchmarks](docs/benchmarks.md) · [Migration Guide (Tauri / Electron)](docs/migration-guide.md) · [1.0 Stability Policy](docs/stability-policy.md) · [FORGE Studio Showcase](examples/forge-studio/)

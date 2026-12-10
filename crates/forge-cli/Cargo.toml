@@ -1,7 +1,7 @@
 [package]
 name = "forge-app-cli"
 description = "Project generator, live dev runner, doctor, and cross-OS desktop bundler CLI for the FORGE platform."
-version = "1.1.1"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -27,7 +27,7 @@ dirs.workspace = true
 download-cef.workspace = true
 ed25519-dalek.workspace = true
 flate2.workspace = true
-forge = { package = "forge-app", path = "../forge", version = "1.1.0", default-features = false }
+forge = { package = "forge-app", path = "../forge", version = "1.2.0", default-features = false }
 getrandom.workspace = true
 image.workspace = true
 notify.workspace = true

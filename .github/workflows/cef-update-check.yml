@@ -1,0 +1,80 @@
+name: CEF Security & Version Check
+
+on:
+  schedule:
+    # Run every Monday at 06:00 UTC to track upstream Chromium / cef-rs security releases.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-cef-update:
+    name: Check Latest cef-rs / Chromium Release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Query crates.io for latest cef version
+        id: probe
+        run: |
+          set -euo pipefail
+          CURRENT_FULL=$(sed -n 's/^pub const DEFAULT_CEF_VERSION: &str = "\([^"]*\)";/\1/p' crates/forge/src/manifest.rs)
+          CURRENT_CRATE="${CURRENT_FULL%%+*}"
+          LATEST_FULL=$(curl -fsSL -A "FORGE-CEF-Tracker (https://github.com/Pheem49/FORGE)" \
+            https://crates.io/api/v1/crates/cef | jq -r '.crate.newest_version')
+          LATEST_CRATE="${LATEST_FULL%%+*}"
+          LATEST_MAJOR="${LATEST_CRATE%%.*}"
+
+          echo "current_full=${CURRENT_FULL}" >> "$GITHUB_OUTPUT"
+          echo "current_crate=${CURRENT_CRATE}" >> "$GITHUB_OUTPUT"
+          echo "latest_full=${LATEST_FULL}" >> "$GITHUB_OUTPUT"
+          echo "latest_crate=${LATEST_CRATE}" >> "$GITHUB_OUTPUT"
+          echo "latest_major=${LATEST_MAJOR}" >> "$GITHUB_OUTPUT"
+
+          if [ "${CURRENT_FULL}" != "${LATEST_FULL}" ]; then
+            echo "update_available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "update_available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update pinned CEF version & open PR
+        if: steps.probe.outputs.update_available == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_FULL: ${{ steps.probe.outputs.current_full }}
+          CURRENT_CRATE: ${{ steps.probe.outputs.current_crate }}
+          LATEST_FULL: ${{ steps.probe.outputs.latest_full }}
+          LATEST_CRATE: ${{ steps.probe.outputs.latest_crate }}
+          LATEST_MAJOR: ${{ steps.probe.outputs.latest_major }}
+        run: |
+          set -euo pipefail
+          BRANCH="chore/bump-cef-${LATEST_CRATE}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${BRANCH}"
+
+          sed -i "s/^cef = \"${CURRENT_CRATE}\"/cef = \"${LATEST_CRATE}\"/" Cargo.toml
+          sed -i "s/^pub const DEFAULT_CEF_VERSION: &str = \"${CURRENT_FULL}\";/pub const DEFAULT_CEF_VERSION: &str = \"${LATEST_FULL}\";/" crates/forge/src/manifest.rs
+          sed -i "s/^pub const CHROMIUM_MAJOR_VERSION: u32 = [0-9]*;/pub const CHROMIUM_MAJOR_VERSION: u32 = ${LATEST_MAJOR};/" crates/forge/src/manifest.rs
+          sed -i "s/forge-cef-linux-${CURRENT_CRATE}/forge-cef-linux-${LATEST_CRATE}/g" .github/workflows/ci.yml
+          sed -i "s/forge-cef-windows-${CURRENT_CRATE}/forge-cef-windows-${LATEST_CRATE}/g" .github/workflows/ci.yml
+          sed -i "s/forge-cef-macos-${CURRENT_CRATE}/forge-cef-macos-${LATEST_CRATE}/g" .github/workflows/ci.yml
+
+          git add Cargo.toml crates/forge/src/manifest.rs .github/workflows/ci.yml
+          if git diff --cached --quiet; then
+            echo "No effective changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(cef): bump pinned Chromium CEF to ${LATEST_FULL}"
+          git push --force-with-lease origin "${BRANCH}"
+
+          if ! gh pr view "${BRANCH}" >/dev/null 2>&1; then
+            gh pr create \
+              --head "${BRANCH}" \
+              --title "chore(cef): bump pinned Chromium CEF to ${LATEST_FULL}" \
+              --body "Automated Chromium / \`cef-rs\` update check.\n\n- Previous: \`${CURRENT_FULL}\`\n- New: \`${LATEST_FULL}\`\n\nPlease verify the 3-OS live CEF smoke test matrix (\`smoke-linux-cef\`, \`smoke-windows-cef\`, \`smoke-macos-cef\`) passes before merging."
+          fi

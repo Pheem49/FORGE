@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use http::header::HeaderValue;
 use http::{HeaderMap, Method, Request, StatusCode, Uri};
@@ -9,7 +10,9 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::ExitHook;
-use crate::config::{Config, DisplayInfo, MenuConfig, MenuItemConfig, Theme, TrayConfig};
+use crate::config::{
+    Config, DisplayInfo, ExportedCommand, MenuConfig, MenuItemConfig, Theme, TrayConfig,
+};
 use crate::error::{ErrorKind, ForgeError, codes};
 use crate::kernel::ForgeKernel;
 use crate::runtime::{
@@ -31,13 +34,26 @@ impl RawResponse {
     }
 }
 
-/// Deterministic zero-GUI application harness created via [`crate::App::headless`].
+/// Recorded IPC invocation trace entry captured by [`HeadlessApp::ipc_trace`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IpcTraceEntry {
+    pub window: String,
+    pub command: String,
+    pub status: u16,
+    pub duration_us: u64,
+    pub error_code: Option<String>,
+}
+
+/// Deterministic zero-GUI application harness created via [`crate::App::headless`] or
+/// [`crate::App::test_harness`].
 pub struct HeadlessApp {
     kernel: Arc<ForgeKernel>,
     commands_rx: Mutex<mpsc::UnboundedReceiver<HostCommand>>,
     exit_hooks: Mutex<Vec<ExitHook>>,
+    exported_commands: Vec<ExportedCommand>,
     emitted_events: Mutex<Vec<(String, Value)>>,
     window_events: Mutex<HashMap<String, Vec<(String, Value)>>>,
+    ipc_trace: Mutex<Vec<IpcTraceEntry>>,
     closed: Mutex<bool>,
     _owned_runtime: Option<tokio::runtime::Runtime>,
 }
@@ -47,14 +63,17 @@ impl HeadlessApp {
         kernel: Arc<ForgeKernel>,
         commands_rx: mpsc::UnboundedReceiver<HostCommand>,
         exit_hooks: Vec<ExitHook>,
+        exported_commands: Vec<ExportedCommand>,
         owned_runtime: Option<tokio::runtime::Runtime>,
     ) -> Self {
         Self {
             kernel,
             commands_rx: Mutex::new(commands_rx),
             exit_hooks: Mutex::new(exit_hooks),
+            exported_commands,
             emitted_events: Mutex::new(Vec::new()),
             window_events: Mutex::new(HashMap::new()),
+            ipc_trace: Mutex::new(Vec::new()),
             closed: Mutex::new(false),
             _owned_runtime: owned_runtime,
         }
@@ -358,6 +377,7 @@ impl HeadlessApp {
             );
         }
 
+        let started = Instant::now();
         let res = self
             .kernel
             .handle_request(ProtocolRequest {
@@ -368,10 +388,20 @@ impl HeadlessApp {
                 body,
             })
             .await;
+        let duration_us = started.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
 
         self.drain_commands();
 
         if res.status.is_success() {
+            if let Ok(mut trace) = self.ipc_trace.lock() {
+                trace.push(IpcTraceEntry {
+                    window: window_label.to_string(),
+                    command: cmd.to_string(),
+                    status: res.status.as_u16(),
+                    duration_us,
+                    error_code: None,
+                });
+            }
             Ok(res.body)
         } else {
             let kind = ErrorKind::from_status(res.status);
@@ -384,6 +414,15 @@ impl HeadlessApp {
                         format!("IPC failed with HTTP status {}", res.status),
                     )
                 });
+            if let Ok(mut trace) = self.ipc_trace.lock() {
+                trace.push(IpcTraceEntry {
+                    window: window_label.to_string(),
+                    command: cmd.to_string(),
+                    status: res.status.as_u16(),
+                    duration_us,
+                    error_code: Some(err.code.to_string()),
+                });
+            }
             Err(err)
         }
     }
@@ -456,6 +495,95 @@ impl HeadlessApp {
             .ok()
             .and_then(|mut map| map.remove(window_label))
             .unwrap_or_default()
+    }
+
+    /// Non-destructively returns all currently buffered payloads for `event_name`.
+    pub fn events_named(&self, event_name: &str) -> Vec<Value> {
+        self.drain_commands();
+        self.emitted_events
+            .lock()
+            .map(|events| {
+                events
+                    .iter()
+                    .filter(|(ev, _)| ev == event_name)
+                    .map(|(_, payload)| payload.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Asserts that `event_name` was emitted at least once and deserializes the most recent
+    /// payload as `T`. Panics with a readable summary of all actually emitted events if absent.
+    pub fn assert_emitted<T: DeserializeOwned>(&self, event_name: &str) -> T {
+        self.drain_commands();
+        let events = self
+            .emitted_events
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        let Some((_, payload)) = events.iter().rev().find(|(ev, _)| ev == event_name) else {
+            let seen: Vec<&str> = events.iter().map(|(ev, _)| ev.as_str()).collect();
+            panic!(
+                "expected FORGE event '{event_name}' to be emitted, but observed events were: {seen:?}"
+            );
+        };
+        serde_json::from_value::<T>(payload.clone()).unwrap_or_else(|e| {
+            panic!("failed to deserialize payload of event '{event_name}' ({payload}): {e}")
+        })
+    }
+
+    /// Asserts that `[permissions]` allows `"main"` to invoke `command`.
+    pub fn assert_allowed(&self, command: &str) {
+        self.assert_allowed_as("main", command);
+    }
+
+    /// Asserts that `[permissions]` allows `window_label` to invoke `command`.
+    pub fn assert_allowed_as(&self, window_label: &str, command: &str) {
+        if let Err(err) = self.kernel.permissions.check(window_label, command) {
+            panic!(
+                "expected command '{command}' to be ALLOWED for window '{window_label}', but got {}: {}",
+                err.code, err.message
+            );
+        }
+    }
+
+    /// Asserts that `[permissions]` denies `"main"` from invoking `command`.
+    pub fn assert_denied(&self, command: &str) {
+        self.assert_denied_as("main", command);
+    }
+
+    /// Asserts that `[permissions]` denies `window_label` from invoking `command`.
+    pub fn assert_denied_as(&self, window_label: &str, command: &str) {
+        if self.kernel.permissions.check(window_label, command).is_ok() {
+            panic!(
+                "expected command '{command}' to be DENIED for window '{window_label}', but permission policy allowed it"
+            );
+        }
+    }
+
+    /// Returns the sorted names of every registered command (user, router, plugin, and built-in).
+    pub fn registered_commands(&self) -> Vec<String> {
+        self.exported_commands
+            .iter()
+            .map(|c| c.name.clone())
+            .collect()
+    }
+
+    /// Returns the full exported command metadata (including TypeScript schemas) for this app.
+    pub fn exported_commands(&self) -> &[ExportedCommand] {
+        &self.exported_commands
+    }
+
+    /// Returns a chronological trace of every IPC command executed through this [`HeadlessApp`].
+    pub fn ipc_trace(&self) -> Vec<IpcTraceEntry> {
+        self.ipc_trace.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    /// Clears the recorded IPC call trace.
+    pub fn clear_ipc_trace(&self) {
+        if let Ok(mut g) = self.ipc_trace.lock() {
+            g.clear();
+        }
     }
 
     pub fn windows(&self) -> Vec<String> {

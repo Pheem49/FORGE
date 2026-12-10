@@ -7,8 +7,8 @@ FORGE follows **Deep Module** design principles (`codebase-design`): hiding dual
 ## 1. Workspace Topology
 
 1. **`crates/forge` (Cargo package: `forge-app`, library: `forge`)**
-   - **Public Surface (1.0 Frozen):** `App` (`command`, `command_typed`, `on_exit`), `TsSchema`, `impl_forge_schema!`, `SetupContext`, `ShutdownContext`, `AppHandle`, `WindowHandle`, `WindowOptions`, `CloseBehavior`, `Theme`, `ThemePreference`, `DisplayInfo`, `State<T>`, `Meta<T>`, `RawBytes`, `Channel<T>`, `AppConfig`, `Config`, `Manifest`, `Error`, `ErrorKind`, `ForgeError`, `Plugin`, `StandardPlugins`, `HeadlessApp`, `SingleInstanceGuard`, `WindowStateStore`, `VERSION`, and `forge::plugins::*` (14 native plugins).
-   - **Shared Manifest Schema (`manifest.rs`):** Single source of truth for `forge.toml` (`[app]`, `[window]`, `[windows.*]`, `[runtime]`, `[dev]`, `[permissions]`, `[tray]`, `[menu]`, `[bundle]`, `[bundle.macos]`, `[bundle.windows]`, `[updater]`, `[shell.commands]`, `[logging]`, `[http]`) plus `ExportedCommand` (`NamedTsType` + `stream_item_ts`) and `UpdateReleaseManifest` (`latest.json`), consumed by both `forge-app` and `forge-app-cli` (`default-features = false`).
+   - **Public Surface (1.0 Frozen + 1.2 Additive):** `App` (`command`, `command_typed`, `on_exit`), `TsSchema`, `impl_forge_schema!`, optional `#[derive(TsSchema)]` (`features = ["derive"]`, via `crates/forge-derive` / `forge-app-derive`), `SetupContext`, `ShutdownContext`, `AppHandle`, `WindowHandle`, `WindowOptions`, `CloseBehavior`, `Theme`, `ThemePreference`, `DisplayInfo`, `State<T>`, `Meta<T>`, `RawBytes`, `Channel<T>`, `AppConfig`, `Config`, `Manifest`, `CefConfig`, `CefSandboxMode`, `DEFAULT_CEF_VERSION`, `CHROMIUM_MAJOR_VERSION`, `Error`, `ErrorKind`, `ForgeError`, `Plugin`, `StandardPlugins`, `HeadlessApp`, `SingleInstanceGuard`, `WindowStateStore`, `VERSION`, and `forge::plugins::*` (14 native plugins).
+   - **Shared Manifest Schema (`manifest.rs` + `cef_sandbox.rs`):** Single source of truth for `forge.toml` (`[app]`, `[window]`, `[windows.*]`, `[runtime]` with per-OS `linux`/`windows`/`macos` overrides, `[runtime.cef]` sandbox & version config, `[dev]`, `[permissions]`, `[tray]`, `[menu]`, `[bundle]`, `[bundle.macos]`, `[bundle.windows]`, `[updater]`, `[shell.commands]`, `[logging]`, `[http]`), OS CEF sandbox probing, `ExportedCommand` (`NamedTsType` + `stream_item_ts`), and `UpdateReleaseManifest` (`latest.json`), consumed by both `forge-app` and `forge-app-cli` (`default-features = false`).
    - **Private `kernel/` & `stream.rs` Submodules:**
      - `mod.rs` — Engine-neutral `ForgeKernel::handle_request` router and `dispatch_async`.
      - `ipc.rs` & `stream.rs` — POST/CSRF/token verification, single-choke-point `PermissionPolicy::check`, JSON / `RawBytes` / `Channel<T>` streaming routing, window-scoped `__forge_cancel_stream`, anti-spoofing CEF file-drop completion gates, and `CatchUnwindFuture` panic containment.
@@ -24,12 +24,13 @@ FORGE follows **Deep Module** design principles (`codebase-design`): hiding dual
      - `CefHost` (`cef-rs` Chromium 156 **Views API**: top-level windows, menu bar & popup context menus, `ForgeDragHandler`, Wayland/X11 Ozone hints, `LinuxGtkTrayThread`, UI-thread `GlobalHotKeyManager`).
 
 2. **`crates/forge-cli` (Cargo package: `forge-app-cli`, binary: `forge`)**
-   - `forge new` — Scaffolds `vanilla`, `react`, `vue`, or `svelte` projects (`spa_fallback = true` on SPA templates).
-   - `forge dev` — Runs `[dev].before_dev_command`, enables live reload, provisions `~/.cache/forge/cef`, and launches the app.
+   - `forge new` — Scaffolds `vanilla`, `react`, `vue`, or `svelte` projects (`spa_fallback = true` on SPA templates) with `--runtime webview|cef|hybrid` and optional `--ci` 3-OS release workflow generation.
+   - `forge dev` — Runs `[dev].before_dev_command`, enables live reload, provisions `~/.cache/forge/cef`, and launches the app (including native macOS dev `.app` staging for CEF).
    - `forge build` — Compiles release binaries (and macOS `--universal` fat binaries via `lipo`) with embedded UI archives, packages OS installers (`deb`, `appimage`, `tarball`, `nsis`, `msi` WiX v4, `zip`, `app`, `dmg`) with custom URI scheme registration, runs `CodeSigner`, and writes `dist/latest.json` + `SHA256SUMS`.
-   - `forge signer` — Generates Ed25519 updater keypairs (`keygen`) and detached release signatures (`sign`).
+   - `forge signer` — Generates Ed25519 updater keypairs (`keygen`), signs detached releases (`sign`), and merges per-OS signed `latest.json` manifests (`merge`).
+   - `forge runtime` — Inspects the declarative 3-OS runtime matrix (`hybrid` vs single-runtime), concrete host browser engine (`webview2` / `wkwebview` / `webkitgtk` / `cef`), and JSON/CI outputs.
    - `forge permissions init` & `forge bindings` — Inspect registered commands via `FORGE_EXPORT_COMMANDS` to generate `forge.toml` allow-lists and `.d.ts` TypeScript bindings (`ForgeCommandTypes` + `ForgeStreamTypes`).
-   - `forge doctor` — Verifies toolchains, Linux display session (`Wayland` / `X11` / `Headless`), and packaging/signing tools behind `ProcessRunner`.
+   - `forge doctor` — Verifies toolchains, runtime strategy, Linux display session (`Wayland` / `X11` / `Headless`), CEF OS sandbox capability, and packaging/signing tools behind `ProcessRunner`.
 
 3. **Reference Showcase Apps (`examples/`)**
    - `examples/hello-forge/` — Diagnostic workbench verified in 3-OS live smoke CI.

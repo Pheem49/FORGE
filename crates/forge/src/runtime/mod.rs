@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use http::header::{HeaderName, HeaderValue};
 use http::{HeaderMap, Method, StatusCode, Uri};
 use tokio::sync::mpsc;
 
@@ -73,6 +74,49 @@ pub(crate) fn emit_script(event: &str, payload_json: &str) -> Option<String> {
     })
 }
 
+/// Converts raw header multimap entries (such as CEF `Request::header_map`) plus optional fallback
+/// single-value lookups (`header_by_name`) into an engine-neutral [`HeaderMap`].
+///
+/// Forwarding every valid header guarantees parity between `WebViewHost` and `CefHost` for
+/// `X-Forge-Token`, `X-Forge-Meta`, `X-Forge-Stream-Id`, `Range`, `Sec-Fetch-Site`, and any
+/// future protocol headers.
+#[allow(dead_code)]
+pub(crate) fn build_protocol_headers<M, F>(multimap_entries: M, fallback_entries: F) -> HeaderMap
+where
+    M: IntoIterator<Item = (String, Vec<String>)>,
+    F: IntoIterator<Item = (&'static str, String)>,
+{
+    let mut headers = HeaderMap::new();
+    for (raw_name, values) in multimap_entries {
+        let Ok(hn) = HeaderName::from_bytes(raw_name.trim().as_bytes()) else {
+            continue;
+        };
+        for raw_val in values {
+            if raw_val.is_empty() {
+                continue;
+            }
+            if let Ok(hv) = HeaderValue::from_str(&raw_val) {
+                headers.append(hn.clone(), hv);
+            }
+        }
+    }
+    for (name, val) in fallback_entries {
+        if val.is_empty() {
+            continue;
+        }
+        let Ok(hn) = HeaderName::from_bytes(name.as_bytes()) else {
+            continue;
+        };
+        if headers.contains_key(&hn) {
+            continue;
+        }
+        if let Ok(hv) = HeaderValue::from_str(&val) {
+            headers.insert(hn, hv);
+        }
+    }
+    headers
+}
+
 pub(crate) fn enter_process(kind: RuntimeKind) -> Result<ProcessDisposition> {
     match kind {
         RuntimeKind::Webview => {
@@ -138,5 +182,47 @@ pub(crate) fn run_host(
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_protocol_headers;
+
+    #[test]
+    fn build_protocol_headers_forwards_all_headers_and_fills_missing_fallbacks() {
+        let headers = build_protocol_headers(
+            vec![
+                ("X-Forge-Token".to_string(), vec!["secret-tok".to_string()]),
+                ("Range".to_string(), vec!["bytes=0-15".to_string()]),
+                (
+                    "X-Forge-Stream-Id".to_string(),
+                    vec!["s_1_abcdef".to_string()],
+                ),
+                (
+                    "Accept".to_string(),
+                    vec!["text/html".to_string(), "*/*".to_string()],
+                ),
+                ("Bad Header\r\n".to_string(), vec!["ignored".to_string()]),
+            ],
+            vec![
+                ("x-forge-token", "fallback-ignored".to_string()),
+                ("x-forge-meta", "uri:%7B%7D".to_string()),
+                ("range", "bytes=99-100".to_string()),
+                ("content-type", "".to_string()),
+            ],
+        );
+
+        assert_eq!(headers.get("x-forge-token").unwrap(), "secret-tok");
+        assert_eq!(headers.get("range").unwrap(), "bytes=0-15");
+        assert_eq!(headers.get("x-forge-stream-id").unwrap(), "s_1_abcdef");
+        assert_eq!(headers.get("x-forge-meta").unwrap(), "uri:%7B%7D");
+        assert!(headers.get("content-type").is_none());
+        let accepts: Vec<&str> = headers
+            .get_all("accept")
+            .iter()
+            .map(|v| v.to_str().unwrap())
+            .collect();
+        assert_eq!(accepts, vec!["text/html", "*/*"]);
     }
 }

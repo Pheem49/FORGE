@@ -1,0 +1,55 @@
+[app]
+name = "{{APP_NAME}}"
+version = "0.1.0"
+description = "{{APP_TITLE}} — Local-First AI Desktop App built with FORGE"
+identifier = "dev.forge.{{APP_SLUG}}"
+assets = "dist-ui"
+spa_fallback = true
+
+[window]
+title = "{{APP_TITLE}}"
+width = 1220
+height = 780
+resizable = true
+devtools = true
+
+{{RUNTIME_SECTION}}
+
+[dev]
+url = "http://127.0.0.1:5173"
+before_dev_command = "npm run dev"
+before_build_command = "npm run build"
+
+[assets]
+scope = ["$APP_DATA"]
+
+[http]
+# Allow local Ollama / llama-server / vLLM over loopback HTTP without relaxing HTTPS for external hosts.
+allow_localhost = true
+allow_origins = [
+  "https://api.openai.com",
+  "https://api.anthropic.com",
+]
+# Only explicitly allow-listed OS keychain entries may be injected by Rust into outbound HTTP headers.
+allow_vault_keys = [
+  "openai_api_key",
+  "anthropic_api_key",
+]
+
+[permissions]
+mode = "enforce"
+# Audited least-privilege presets (`local-ai` automatically denies `vault.get` for zero-key-leak isolation).
+presets = ["desktop-core", "local-ai"]
+allow = [
+  "kb.*",
+  "chat.*",
+]
+deny = [
+  "http.request",
+  "http.request_bytes",
+  "sqlite.transaction",
+]
+
+[bundle]
+publisher = "{{APP_TITLE}}"
+category = "Productivity"

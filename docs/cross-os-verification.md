@@ -55,13 +55,15 @@ forge doctor
 
 ---
 
-## 4. 3-OS Live Smoke Test CI Matrix
+## 4. 3-OS Live Smoke Test CI Matrix (6 Targets: 3 OSes × 2 Runtimes)
 
-`.github/workflows/ci.yml` continuously verifies real native window creation and `__forge_ready` IPC round-trips on every push and PR:
+`.github/workflows/ci.yml` continuously verifies real native window creation, `__forge_ready` IPC round-trips, HTTP `206 Range` seeking, and `X-Forge-Stream-Id` streaming parity on every push and PR:
 
 | CI Job | Runner | Runtime | Verification |
 | :--- | :--- | :--- | :--- |
-| `smoke-linux` | `ubuntu-24.04` (`xvfb-run`) | `webview` (WebKitGTK) | `forge dev` + packaged release tarball binary |
-| `smoke-linux-cef` | `ubuntu-24.04` (`xvfb-run` + CEF cache) | `cef` (Chromium 156) | Real Chromium Views window + IPC round-trip |
-| `smoke-windows-webview` | `windows-latest` | `webview` (WebView2) | Real WebView2 window + IPC round-trip |
-| `smoke-macos-webview` | `macos-latest` | `webview` (WKWebView) | Real WKWebView window + IPC round-trip |
+| `smoke-linux` | `ubuntu-24.04` (`xvfb-run`) | `webview` (WebKitGTK) | `forge dev` + packaged release tarball binary (`Range 206` + stream + IPC) |
+| `smoke-linux-cef` | `ubuntu-24.04` (`xvfb-run` + CEF cache) | `cef` (Chromium 156) | Real Chromium Views window (`Range 206` + stream + IPC) |
+| `smoke-windows-webview` | `windows-latest` | `webview` (WebView2) | Real WebView2 window (`Range 206` + stream + IPC) |
+| `smoke-windows-cef` | `windows-latest` (CEF cache) | `cef` (Chromium 156) | Real Windows Chromium CEF window (`Range 206` + stream + IPC) |
+| `smoke-macos-webview` | `macos-latest` | `webview` (WKWebView) | Real WKWebView window (`Range 206` + stream + IPC) |
+| `smoke-macos-cef` | `macos-latest` (CEF cache) | `cef` (Chromium 156) | Staged dev `.app` + packaged release `.app` (without `CEF_PATH`) |

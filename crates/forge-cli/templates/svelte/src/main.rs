@@ -1,26 +1,17 @@
 use forge::plugins::StandardPlugins;
-use forge::{App, AppConfig, ForgeError, WindowHandle, impl_forge_schema};
+use forge::{App, AppConfig, ForgeError, TsSchema, WindowHandle};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, TsSchema)]
 struct GreetRequest {
     name: String,
 }
 
-impl_forge_schema!(struct GreetRequest {
-    name: String,
-});
-
-#[derive(Serialize)]
+#[derive(Serialize, TsSchema)]
 struct GreetReply {
     message: String,
     runtime: String,
 }
-
-impl_forge_schema!(struct GreetReply {
-    message: String,
-    runtime: String,
-});
 
 async fn greet(
     cfg: AppConfig,
@@ -43,9 +34,32 @@ async fn greet(
     Ok(reply)
 }
 
-fn main() -> forge::Result<()> {
+fn build_app() -> App {
     App::new()
         .plugin(StandardPlugins)
         .command_typed("greet", greet)
-        .run()
+}
+
+fn main() -> forge::Result<()> {
+    build_app().run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn greets_emits_event_and_enforces_permissions_headlessly() {
+        let app = build_app().test_harness().expect("headless boot");
+        app.assert_allowed("greet");
+        app.assert_denied("shell.execute");
+
+        let reply: serde_json::Value = app
+            .invoke("greet", serde_json::json!({ "name": "FORGE" }))
+            .await
+            .expect("greet should succeed");
+        assert!(reply["message"].as_str().unwrap().contains("Hello, FORGE!"));
+        let emitted: serde_json::Value = app.assert_emitted("greet.sent");
+        assert_eq!(emitted["message"], reply["message"]);
+    }
 }

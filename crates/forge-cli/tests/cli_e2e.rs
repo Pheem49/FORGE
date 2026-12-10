@@ -15,7 +15,7 @@ use forge_cli::dev::{CommandSpec, DevOptions, ProcessRunner, run_dev};
 use forge_cli::doctor::{DoctorOptions, run_doctor};
 use forge_cli::new::{NewOptions, create_project};
 use forge_cli::permissions::{PermissionsInitOptions, run_permissions_init};
-use forge_cli::{BundleFormat, Result, RuntimeChoice, TemplateChoice};
+use forge_cli::{BundleFormat, NewRuntimeStrategy, Result, RuntimeChoice, TemplateChoice};
 
 struct StubCefProvisioner {
     cef_dir: PathBuf,
@@ -90,7 +90,9 @@ fn scaffolds_vanilla_and_react_projects_and_orchestrates_dev_runs() {
     let created = create_project(&NewOptions {
         target_dir: app_dir.clone(),
         template: TemplateChoice::Vanilla,
-        runtime: RuntimeChoice::Webview,
+        runtime: NewRuntimeStrategy::Webview,
+        ci: false,
+        ai: false,
         forge_path: None,
     })
     .expect("vanilla scaffolding should succeed");
@@ -131,7 +133,9 @@ fn scaffolds_vanilla_and_react_projects_and_orchestrates_dev_runs() {
     create_project(&NewOptions {
         target_dir: react_dir.clone(),
         template: TemplateChoice::React,
-        runtime: RuntimeChoice::Cef,
+        runtime: NewRuntimeStrategy::Cef,
+        ci: false,
+        ai: false,
         forge_path: None,
     })
     .expect("react scaffolding should succeed");
@@ -177,7 +181,9 @@ fn builds_embedded_release_bundles_tarball_and_deb_packages() {
     create_project(&NewOptions {
         target_dir: app_dir.clone(),
         template: TemplateChoice::Vanilla,
-        runtime: RuntimeChoice::Webview,
+        runtime: NewRuntimeStrategy::Webview,
+        ci: false,
+        ai: false,
         forge_path: None,
     })
     .unwrap();
@@ -265,7 +271,9 @@ fn permissions_init_exports_commands_and_rewrites_forge_toml_allow_list() {
     create_project(&NewOptions {
         target_dir: app_dir.clone(),
         template: TemplateChoice::Vanilla,
-        runtime: RuntimeChoice::Webview,
+        runtime: NewRuntimeStrategy::Webview,
+        ci: false,
+        ai: false,
         forge_path: None,
     })
     .unwrap();
@@ -287,6 +295,7 @@ fn permissions_init_exports_commands_and_rewrites_forge_toml_allow_list() {
         &PermissionsInitOptions {
             manifest_path: Some(app_dir.join("forge.toml")),
             runtime_override: None,
+            ..Default::default()
         },
         &provisioner,
         &runner,
@@ -348,7 +357,9 @@ fn bundler_targets_invoke_exact_tools_and_write_checksums_and_icons() {
     create_project(&NewOptions {
         target_dir: app_dir.clone(),
         template: TemplateChoice::Vanilla,
-        runtime: RuntimeChoice::Webview,
+        runtime: NewRuntimeStrategy::Webview,
+        ci: false,
+        ai: false,
         forge_path: None,
     })
     .unwrap();
@@ -472,7 +483,9 @@ fn scaffolds_vue_and_svelte_templates_and_generates_ts_bindings_and_doctor_repor
     create_project(&NewOptions {
         target_dir: vue_dir.clone(),
         template: TemplateChoice::Vue,
-        runtime: RuntimeChoice::Webview,
+        runtime: NewRuntimeStrategy::Webview,
+        ci: false,
+        ai: false,
         forge_path: None,
     })
     .expect("vue scaffolding should succeed");
@@ -492,7 +505,9 @@ fn scaffolds_vue_and_svelte_templates_and_generates_ts_bindings_and_doctor_repor
     create_project(&NewOptions {
         target_dir: svelte_dir.clone(),
         template: TemplateChoice::Svelte,
-        runtime: RuntimeChoice::Cef,
+        runtime: NewRuntimeStrategy::Cef,
+        ci: false,
+        ai: false,
         forge_path: None,
     })
     .expect("svelte scaffolding should succeed");

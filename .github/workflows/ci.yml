@@ -38,13 +38,13 @@ jobs:
       - name: Run Clippy (Default & Full Features)
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy --workspace --all-targets --features forge-app/plugins,forge-app/desktop-ui -- -D warnings
+          cargo clippy --workspace --all-targets --features forge-app/plugins,forge-app/plugin-sqlite,forge-app/desktop-ui,forge-app/derive -- -D warnings
       - name: Run Headless & CLI E2E Tests (Default & Full Plugins)
         run: |
           cargo test --workspace
-          cargo test --workspace --features forge-app/plugins,forge-app/desktop-ui
-      - name: Type-check all feature combinations (WebView + CEF + Plugins + Desktop UI)
-        run: cargo check -p forge-app --features webview,cef,cef/dox,plugins,dev-tools,desktop-ui
+          cargo test --workspace --features forge-app/plugins,forge-app/plugin-sqlite,forge-app/desktop-ui,forge-app/derive
+      - name: Type-check all feature combinations (WebView + CEF + Plugins + SQLite + Desktop UI + Derive)
+        run: cargo check -p forge-app --features webview,cef,cef/dox,plugins,plugin-sqlite,dev-tools,desktop-ui,derive
 
   smoke-linux:
     name: Live Window Smoke Test (Linux WebView Xvfb)
@@ -146,6 +146,45 @@ jobs:
         run: cargo build -p forge-app-cli -p hello-forge
       - name: Launch real WKWebView window and verify IPC round-trip
         run: FORGE_SMOKE_TEST=1 ./target/debug/forge dev --manifest-path examples/hello-forge/forge.toml --runtime webview
+
+  smoke-windows-cef:
+    name: Live Window Smoke Test (Windows Chromium CEF)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/forge/cef
+          key: forge-cef-windows-156.7.0-${{ runner.arch }}
+      - name: Build forge-app-cli
+        run: cargo build -p forge-app-cli
+      - name: Launch real Windows Chromium CEF window and verify IPC + Range + Stream parity
+        shell: pwsh
+        run: |
+          $env:FORGE_SMOKE_TEST = "1"
+          ./target/debug/forge.exe dev --manifest-path examples/hello-forge/forge.toml --runtime cef
+
+  smoke-macos-cef:
+    name: Live Window Smoke Test (macOS Chromium CEF)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/forge/cef
+          key: forge-cef-macos-156.7.0-${{ runner.arch }}
+      - name: Build forge-app-cli
+        run: cargo build -p forge-app-cli
+      - name: Launch real macOS Chromium CEF window via staged dev .app and verify parity
+        run: FORGE_SMOKE_TEST=1 ./target/debug/forge dev --manifest-path examples/hello-forge/forge.toml --runtime cef
+      - name: Package macOS CEF .app bundle and smoke-test packaged binary without CEF_PATH
+        run: |
+          ./target/debug/forge build --manifest-path examples/hello-forge/forge.toml --runtime cef --format app --out-dir /tmp/ci-macos-cef
+          env -u CEF_PATH FORGE_SMOKE_TEST=1 "/tmp/ci-macos-cef/FORGE Workbench.app/Contents/MacOS/hello-forge"
 
   templates:
     name: Template Verification (${{ matrix.template }})

@@ -226,6 +226,8 @@ export interface ForgeEventTypes {{
 
 export interface ForgeBridge {{
   readonly runtime: "webview" | "cef";
+  readonly engine: "webview2" | "wkwebview" | "webkitgtk" | "cef";
+  readonly isChromium: boolean;
   readonly window: ForgeWindowBridge;
   readonly screen: ForgeScreenBridge;
   invoke<N extends ForgeCommandName>(
