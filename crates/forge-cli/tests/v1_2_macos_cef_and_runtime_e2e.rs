@@ -87,17 +87,19 @@ fn macos_cef_bundle_stager_creates_framework_and_all_five_helper_apps() {
     assert!(staged_exe.is_file());
     assert!(staged_exe.ends_with("Hello FORGE.app/Contents/MacOS/hello-forge"));
 
-    let dev_fw = dev_staging
-        .join("Hello FORGE.app/Contents/Frameworks")
-        .join(MACOS_CEF_FRAMEWORK_NAME);
     #[cfg(unix)]
-    assert!(
-        fs::symlink_metadata(&dev_fw)
-            .expect("fw meta")
-            .file_type()
-            .is_symlink(),
-        "dev bundle should symlink Chromium Embedded Framework.framework for instant rebuilds"
-    );
+    {
+        let dev_fw = dev_staging
+            .join("Hello FORGE.app/Contents/Frameworks")
+            .join(MACOS_CEF_FRAMEWORK_NAME);
+        assert!(
+            fs::symlink_metadata(&dev_fw)
+                .expect("fw meta")
+                .file_type()
+                .is_symlink(),
+            "dev bundle should symlink Chromium Embedded Framework.framework for instant rebuilds"
+        );
+    }
 }
 
 #[test]

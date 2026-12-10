@@ -8,17 +8,18 @@ use cef::{
     App, AxisAlignment, BoxLayoutSettings, Browser, BrowserSettings, BrowserView, Callback,
     CefString, CefStringList, CefStringMultimap, Client, CommandLine, DragData, DragHandler,
     DragOperationsMask, DraggableRegion, EventFlags, Frame, ImplApp, ImplBoxLayout, ImplBrowser,
-    ImplButtonDelegate, ImplCallback, ImplClient, ImplCommandLine, ImplDragData, ImplDragHandler,
-    ImplFrame, ImplLifeSpanHandler, ImplMenuButton, ImplMenuButtonDelegate, ImplMenuModel,
-    ImplMenuModelDelegate, ImplPanel, ImplPanelDelegate, ImplPostData, ImplPostDataElement,
-    ImplRequest, ImplResourceHandler, ImplResponse, ImplSchemeHandlerFactory, ImplSchemeRegistrar,
-    ImplTask, ImplView, ImplViewDelegate, ImplWindow, ImplWindowDelegate, Insets, LifeSpanHandler,
-    LogSeverity, MenuAnchorPosition, MenuButton, MenuButtonDelegate, MenuButtonPressedLock,
-    MenuModel, MenuModelDelegate, Panel, Point, PostDataElement, Rect, Request, ResourceHandler,
-    ResourceReadCallback, Response, SchemeHandlerFactory, SchemeOptions, SchemeRegistrar, Settings,
-    Size, Task, ThreadId, View, Window, WindowDelegate, WrapApp, WrapClient, WrapDragHandler,
-    WrapLifeSpanHandler, WrapMenuButtonDelegate, WrapMenuModelDelegate, WrapResourceHandler,
-    WrapSchemeHandlerFactory, WrapTask, WrapWindowDelegate, args::Args, rc::Rc,
+    ImplBrowserView, ImplButtonDelegate, ImplCallback, ImplClient, ImplCommandLine, ImplDragData,
+    ImplDragHandler, ImplFrame, ImplLifeSpanHandler, ImplMenuButton, ImplMenuButtonDelegate,
+    ImplMenuModel, ImplMenuModelDelegate, ImplPanel, ImplPanelDelegate, ImplPostData,
+    ImplPostDataElement, ImplRequest, ImplResourceHandler, ImplResponse, ImplSchemeHandlerFactory,
+    ImplSchemeRegistrar, ImplTask, ImplView, ImplViewDelegate, ImplWindow, ImplWindowDelegate,
+    Insets, LifeSpanHandler, LogSeverity, MenuAnchorPosition, MenuButton, MenuButtonDelegate,
+    MenuButtonPressedLock, MenuModel, MenuModelDelegate, Panel, Point, PostDataElement, Rect,
+    Request, ResourceHandler, ResourceReadCallback, Response, SchemeHandlerFactory, SchemeOptions,
+    SchemeRegistrar, Settings, Size, Task, ThreadId, View, Window, WindowDelegate, WrapApp,
+    WrapClient, WrapDragHandler, WrapLifeSpanHandler, WrapMenuButtonDelegate,
+    WrapMenuModelDelegate, WrapResourceHandler, WrapSchemeHandlerFactory, WrapTask,
+    WrapWindowDelegate, args::Args, rc::Rc,
 };
 use http::header::CONTENT_TYPE;
 use http::{Method, Uri};
@@ -337,6 +338,7 @@ fn create_views_window(
         ))
     })?;
 
+    let initial_browser = browser_view.browser();
     if let Ok(mut guard) = host_state.lock() {
         guard.windows.insert(
             label.to_string(),
@@ -344,7 +346,7 @@ fn create_views_window(
                 window,
                 browser_view,
                 menubar_panel,
-                browser: None,
+                browser: initial_browser,
             },
         );
     }
@@ -967,9 +969,12 @@ cef::wrap_task! {
                 }
                 HostCommand::Window { label, op } => {
                     let entry_pair = self.host_state.lock().ok().and_then(|g| {
-                        g.windows
-                            .get(label)
-                            .map(|e| (e.window.clone(), e.browser.clone()))
+                        g.windows.get(label).map(|e| {
+                            (
+                                e.window.clone(),
+                                e.browser.clone().or_else(|| e.browser_view.browser()),
+                            )
+                        })
                     });
                     let Some((window, browser)) = entry_pair else {
                         return;

@@ -548,59 +548,60 @@ fn run_macos_cef_dev<R: ProcessRunner>(
 
     let run_spec = build_and_stage()?;
     let smoke_test_active = std::env::var("FORGE_SMOKE_TEST").ok().as_deref() == Some("1");
-    if opts.watch && !smoke_test_active {
-        if let Some(first_child) = runner.spawn_foreground(&run_spec)? {
-            let (_watcher, change_rx) = start_rust_watcher(project_root, &parsed.dev)?;
-            let _signal_guard = unix_proc::SignalGuard::install();
-            let mut running = Some(DevServerGuard::new(Some(first_child)));
+    if opts.watch
+        && !smoke_test_active
+        && let Some(first_child) = runner.spawn_foreground(&run_spec)?
+    {
+        let (_watcher, change_rx) = start_rust_watcher(project_root, &parsed.dev)?;
+        let _signal_guard = unix_proc::SignalGuard::install();
+        let mut running = Some(DevServerGuard::new(Some(first_child)));
 
-            loop {
-                if unix_proc::is_interrupted() {
-                    drop(running.take());
+        loop {
+            if unix_proc::is_interrupted() {
+                drop(running.take());
+                return Ok(());
+            }
+
+            let mut restart_requested = false;
+            while change_rx.try_recv().is_ok() {
+                restart_requested = true;
+            }
+
+            if restart_requested {
+                eprintln!(
+                    "[forge dev] Rust source changed — rebuilding macOS CEF bundle and restarting app..."
+                );
+                drop(running.take());
+                match build_and_stage() {
+                    Ok(next_spec) => match runner.spawn_foreground(&next_spec)? {
+                        Some(child) => running = Some(DevServerGuard::new(Some(child))),
+                        None => return Ok(()),
+                    },
+                    Err(err) => {
+                        eprintln!(
+                            "[forge dev] rebuild failed ({err}) — watching for Rust changes..."
+                        );
+                    }
+                }
+                continue;
+            }
+
+            if let Some(guard) = running.as_mut()
+                && let Some(child) = guard.child.as_mut()
+                && let Ok(Some(status)) = child.try_wait()
+            {
+                guard.child = None;
+                running = None;
+                if status.success() || unix_proc::is_interrupted() {
                     return Ok(());
                 }
-
-                let mut restart_requested = false;
-                while change_rx.try_recv().is_ok() {
-                    restart_requested = true;
-                }
-
-                if restart_requested {
-                    eprintln!(
-                        "[forge dev] Rust source changed — rebuilding macOS CEF bundle and restarting app..."
-                    );
-                    drop(running.take());
-                    match build_and_stage() {
-                        Ok(next_spec) => match runner.spawn_foreground(&next_spec)? {
-                            Some(child) => running = Some(DevServerGuard::new(Some(child))),
-                            None => return Ok(()),
-                        },
-                        Err(err) => {
-                            eprintln!(
-                                "[forge dev] rebuild failed ({err}) — watching for Rust changes..."
-                            );
-                        }
-                    }
-                    continue;
-                }
-
-                if let Some(guard) = running.as_mut()
-                    && let Some(child) = guard.child.as_mut()
-                    && let Ok(Some(status)) = child.try_wait()
-                {
-                    guard.child = None;
-                    running = None;
-                    if status.success() || unix_proc::is_interrupted() {
-                        return Ok(());
-                    }
-                    eprintln!(
-                        "[forge dev] app exited with status {} — watching for Rust changes to rebuild...",
-                        status.code().unwrap_or(1)
-                    );
-                }
-
-                std::thread::sleep(Duration::from_millis(50));
+                eprintln!(
+                    "[forge dev] app exited with status {} — watching for Rust changes to rebuild...",
+                    status.code().unwrap_or(1)
+                );
             }
+
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 

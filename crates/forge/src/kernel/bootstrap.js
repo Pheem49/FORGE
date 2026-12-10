@@ -151,6 +151,10 @@
     const eventName = "__forge:stream:" + streamId;
     let settled = false;
     let cancelled = false;
+    let resolveEnd;
+    const endReceived = new Promise((r) => {
+      resolveEnd = r;
+    });
 
     const unlisten = listen(eventName, (frame) => {
       if (!frame || typeof frame !== "object") return;
@@ -158,6 +162,7 @@
         onMessage(frame.data);
       } else if (frame.kind === "end") {
         cleanup();
+        resolveEnd();
       }
     });
 
@@ -215,11 +220,20 @@
           throw err;
         }
         const ct = (res.headers.get("content-type") || "").toLowerCase();
+        let out;
         if (ct.startsWith("application/octet-stream")) {
           const buf = await res.arrayBuffer();
-          return new Uint8Array(buf);
+          out = new Uint8Array(buf);
+        } else {
+          out = await res.json().catch(() => null);
         }
-        return res.json().catch(() => null);
+        if (!settled) {
+          await Promise.race([
+            endReceived,
+            new Promise((r) => setTimeout(r, 500))
+          ]);
+        }
+        return out;
       })
       .finally(() => {
         cleanup();
