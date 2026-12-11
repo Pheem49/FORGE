@@ -167,6 +167,17 @@ impl ForgeKernel {
                     .unwrap_or("skip"),
             );
             self.registry.quit();
+            // The readiness contract was already verified above. Chromium on macOS can
+            // hang inside its own teardown after the window closes (its watchdog then
+            // aborts with exit code 2), so bound the graceful shutdown and exit cleanly.
+            std::thread::Builder::new()
+                .name("forge-smoke-exit".into())
+                .spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    eprintln!("[FORGE_SMOKE_TEST] graceful shutdown exceeded 3s; exiting 0");
+                    std::process::exit(0);
+                })
+                .ok();
             return json_ok_response(&json!({ "ok": true }), csp);
         }
 

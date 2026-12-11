@@ -50,5 +50,5 @@ FORGE_SMOKE_TEST=1 xvfb-run -a forge dev --runtime webview
 
 ### Behavior & Invariants
 1. On `DOMContentLoaded`, `/__forge/bootstrap.js` drains any early startup events and invokes the internal `__forge_ready` endpoint carrying `navigator.userAgent`.
-2. `ForgeKernel` logs `[FORGE_SMOKE_TEST] ready runtime=<webview|cef> ua=<...>` to stdout and dispatches `QuitApp`, causing `App::run()` to shut down cleanly with exit code `0`.
+2. `ForgeKernel` logs `[FORGE_SMOKE_TEST] ready runtime=<webview|cef> ua=<...>` to stdout and dispatches `QuitApp`, causing `App::run()` to shut down cleanly with exit code `0`. Because readiness is already proven at that point, a 3-second grace timer force-exits with code `0` if the runtime's teardown hangs (e.g. Chromium's "Teardown watchdog expired" abort on macOS CI).
 3. A 30-second background watchdog terminates the process with exit code `124` if the window or IPC bridge hangs before reaching `DOMContentLoaded`.
