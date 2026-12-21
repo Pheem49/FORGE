@@ -58,17 +58,21 @@
 
 Choose any of the following installation methods (all install the `forge` binary into `~/.cargo/bin`):
 
-**Option A — From crates.io (Recommended):**
+**Option A — Prebuilt Binary from GitHub Releases (Fastest, no compilation):**
+
+Download the archive for your OS from [GitHub Releases](https://github.com/Pheem49/FORGE/releases/latest) (`forge-cli-linux-x86_64.tar.gz`, `forge-cli-macos-aarch64.tar.gz`, or `forge-cli-windows-x86_64.zip`) and place the `forge` executable on your `PATH`.
+
+**Option B — From crates.io:**
 ```bash
 cargo install forge-app-cli
 ```
 
-**Option B — Directly from GitHub (latest `main`):**
+**Option C — Directly from GitHub (latest `main`):**
 ```bash
 cargo install --git https://github.com/Pheem49/FORGE forge-app-cli
 ```
 
-**Option C — From Local Source:**
+**Option D — From Local Source:**
 ```bash
 git clone https://github.com/Pheem49/FORGE.git
 cd FORGE
