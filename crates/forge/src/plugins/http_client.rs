@@ -24,7 +24,7 @@ pub struct HttpRequestReq {
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
     /// Optional headers containing `${vault:<key>}` templates resolved strictly inside the Rust
-    /// host process from `VaultPlugin` (governed by `[http].allow_vault_keys`) so secrets never
+    /// host process from `VaultPlugin` (governed by `[http.vault_key_origins]` and `[http].allow_vault_keys`) so secrets never
     /// enter the WebView JavaScript heap.
     #[serde(default)]
     pub vault_headers: BTreeMap<String, String>,
@@ -56,6 +56,8 @@ pub struct HttpStreamReq {
     #[serde(default)]
     pub body: Option<String>,
     #[serde(default)]
+    /// Limits connecting, waiting for response headers, and each gap without incoming data.
+    /// It does not limit the total stream duration. Defaults to `[http].timeout_ms`.
     pub timeout_ms: Option<u64>,
     /// When `true`, parses incoming `text/event-stream` frames into structured `Sse` events.
     #[serde(default)]
@@ -196,13 +198,15 @@ impl UreqHttpTransport {
         let mut cfg = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .max_redirects(0);
+        // Streams (e.g. long LLM completions) have no total deadline: they fail only when
+        // connecting, awaiting headers, or a single read exceeds the timeout.
         if use_global_timeout {
             cfg = cfg.timeout_global(Some(req.timeout));
         } else {
             cfg = cfg
                 .timeout_connect(Some(req.timeout))
                 .timeout_recv_response(Some(req.timeout))
-                .timeout_recv_body(Some(req.timeout));
+                .timeout_per_read(Some(req.timeout));
         }
         let agent: ureq::Agent = cfg.build().into();
 
@@ -478,6 +482,14 @@ impl Plugin for HttpPlugin {
             .unwrap_or_else(|| Arc::new(UreqHttpTransport::new()));
 
         app.setup(move |ctx| {
+            let http = &ctx.config().http;
+            for key in &http.allow_vault_keys {
+                if !http.vault_key_origins.contains_key(key) && http.allow_origins.len() > 1 {
+                    eprintln!(
+                        "[FORGE] warning: vault key '{key}' may be sent to every [http].allow_origins entry; bind it with [http.vault_key_origins]"
+                    );
+                }
+            }
             ctx.insert_state(HttpPluginState { transport });
             Ok(())
         })
@@ -548,11 +560,7 @@ fn validate_url_against_policy(raw_url: &str, cfg: &HttpConfig) -> Result<Uri, F
         }
     }
 
-    let allowed = localhost_http
-        || cfg
-            .allow_origins
-            .iter()
-            .any(|pattern| origin_matches(pattern, &scheme, &host, port));
+    let allowed = localhost_http || uri_matches_any(&uri, &cfg.allow_origins);
 
     if !allowed {
         return Err(ForgeError::forbidden(
@@ -562,6 +570,50 @@ fn validate_url_against_policy(raw_url: &str, cfg: &HttpConfig) -> Result<Uri, F
     }
 
     Ok(uri)
+}
+
+fn uri_matches_any(uri: &Uri, patterns: &[String]) -> bool {
+    let Some(authority) = uri.authority() else {
+        return false;
+    };
+    let scheme = uri.scheme_str().unwrap_or("").to_ascii_lowercase();
+    let host = authority.host().to_ascii_lowercase();
+    let port = authority
+        .port_u16()
+        .unwrap_or(if scheme == "https" { 443 } else { 80 });
+    patterns
+        .iter()
+        .any(|pattern| origin_matches(pattern, &scheme, &host, port))
+}
+
+/// Checks that `[http]` permits sending vault `key` to `uri`.
+///
+/// Keys bound in `vault_key_origins` may only reach those origins. Unbound `allow_vault_keys`
+/// may reach any explicit `allow_origins` entry, but never a loopback port that is reachable
+/// solely through the blanket `allow_localhost` opt-in.
+fn check_vault_key_origin(key: &str, uri: &Uri, cfg: &HttpConfig) -> Result<(), ForgeError> {
+    let (permitted, setting) = if let Some(origins) = cfg.vault_key_origins.get(key) {
+        (uri_matches_any(uri, origins), "vault_key_origins")
+    } else if cfg.allow_vault_keys.iter().any(|k| k == key) {
+        (uri_matches_any(uri, &cfg.allow_origins), "allow_origins")
+    } else {
+        return Err(ForgeError::forbidden(
+            codes::PERMISSION_DENIED,
+            format!(
+                "vault key '{key}' is not permitted in [http.vault_key_origins] or [http].allow_vault_keys for vault_headers"
+            ),
+        ));
+    };
+    if permitted {
+        return Ok(());
+    }
+    Err(ForgeError::forbidden(
+        codes::PERMISSION_DENIED,
+        format!(
+            "vault key '{key}' may not be sent to '{}' (not listed for it in [http].{setting})",
+            uri_origin_key(uri)
+        ),
+    ))
 }
 
 fn origin_matches(pattern: &str, scheme: &str, host: &str, port: u16) -> bool {
@@ -600,6 +652,7 @@ fn origin_matches(pattern: &str, scheme: &str, host: &str, port: u16) -> bool {
 fn resolve_vault_headers(
     headers: &mut BTreeMap<String, String>,
     vault_headers: &BTreeMap<String, String>,
+    raw_url: &str,
     cfg: &HttpConfig,
     app_identifier: &str,
     resolver: Option<&VaultSecretResolver>,
@@ -608,6 +661,7 @@ fn resolve_vault_headers(
     if vault_headers.is_empty() {
         return Ok(sensitive_names);
     }
+    let uri = validate_url_against_policy(raw_url, cfg)?;
 
     let resolver = resolver.ok_or_else(|| {
         ForgeError::internal(
@@ -649,14 +703,7 @@ fn resolve_vault_headers(
                     "empty or invalid vault key inside ${vault:...} placeholder",
                 ));
             }
-            if !cfg.allow_vault_keys.iter().any(|k| k == key) {
-                return Err(ForgeError::forbidden(
-                    codes::PERMISSION_DENIED,
-                    format!(
-                        "vault key '{key}' is not permitted in [http].allow_vault_keys for vault_headers"
-                    ),
-                ));
-            }
+            check_vault_key_origin(key, &uri, cfg)?;
             let secret = resolver.get(app_identifier, key)?.ok_or_else(|| {
                 ForgeError::not_found(
                     codes::IO_ERROR,
@@ -714,6 +761,7 @@ fn execute_with_redirects(
     let sensitive = resolve_vault_headers(
         &mut req.headers,
         &req.vault_headers,
+        &req.url,
         cfg,
         app_identifier,
         resolver,
@@ -784,6 +832,7 @@ fn execute_stream_with_redirects(
     let sensitive = resolve_vault_headers(
         &mut req.headers,
         &req.vault_headers,
+        &req.url,
         cfg,
         app_identifier,
         resolver,
@@ -1142,4 +1191,65 @@ async fn cmd_http_stream(
     })
     .await
     .map_err(|e| ForgeError::internal(codes::APP_ERROR, format!("http stream failed: {e}")))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::time::Instant;
+
+    /// Serves one response, writing one body byte per 50 ms, then stalls if `hang`.
+    fn serve_slowly(bytes: usize, hang: bool) -> ValidatedHttpRequest {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/stream", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = sock.read(&mut [0u8; 4096]);
+            let total = bytes + usize::from(hang);
+            let _ = write!(sock, "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\n\r\n");
+            for _ in 0..bytes {
+                std::thread::sleep(Duration::from_millis(50));
+                let _ = sock.write_all(b"x");
+            }
+            if hang {
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+        ValidatedHttpRequest {
+            url,
+            method: "GET".to_string(),
+            headers: BTreeMap::new(),
+            body: None,
+            timeout: Duration::from_millis(500),
+            max_response_bytes: 1024,
+        }
+    }
+
+    #[test]
+    fn stream_outlives_timeout_while_data_flows_but_fails_when_stalled() {
+        let transport = UreqHttpTransport::new();
+
+        // ~1 s of steady data with a 500 ms timeout.
+        let req = serve_slowly(20, false);
+        let started = Instant::now();
+        let mut body = Vec::new();
+        let mut res = transport.send_stream(&req).unwrap();
+        res.reader.read_to_end(&mut body).unwrap();
+        assert_eq!(body.len(), 20);
+        assert!(started.elapsed() > req.timeout);
+
+        let req = serve_slowly(1, true);
+        let started = Instant::now();
+        let mut res = transport.send_stream(&req).unwrap();
+        res.reader
+            .read_to_end(&mut Vec::new())
+            .expect_err("stalled stream must time out");
+        assert!(started.elapsed() < Duration::from_secs(4));
+
+        // Buffered requests keep their total deadline.
+        transport
+            .send(&serve_slowly(20, false))
+            .expect_err("http.request total deadline");
+    }
 }

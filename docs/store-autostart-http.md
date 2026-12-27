@@ -49,10 +49,13 @@ Perform Rust-side HTTP requests bypassing WebView CORS while enforcing strict or
 allow_origins = ["https://api.github.com", "https://*.openai.com"]
 allow_http = false          # set true only if external plain HTTP is needed
 allow_localhost = true      # opt-in loopback HTTP (127.0.0.1 / localhost / [::1]) for local AI servers
-allow_vault_keys = ["openai_api_key"] # explicit allow-list for ${vault:<key>} header injection
-timeout_ms = 30000
+timeout_ms = 30000          # total limit for http.request; for http.stream, the longest gap without data
 max_response_bytes = 10485760
 max_redirects = 5
+
+# ${vault:<key>} header injection: each key may only be sent to the origins bound here
+[http.vault_key_origins]
+openai_api_key = ["https://api.openai.com"]
 
 [permissions]
 mode = "enforce"
@@ -92,4 +95,6 @@ const handle = window.forge.stream(
 - Empty `[http].allow_origins` denies all external outbound requests by default (`allow_localhost = true` permits loopback `127.0.0.1` / `localhost` / `[::1]` only).
 - Non-HTTP(S) schemes (`file:`, `data:`, `ftp:`) and URL userinfo (`user@host`) are always rejected.
 - Every `3xx` redirect target is re-validated against `[http].allow_origins`, and sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`, and all `vault_headers`) are stripped automatically across origin changes.
-- `${vault:<key>}` templates in `vault_headers` are resolved strictly inside Rust against `[http].allow_vault_keys` so secrets never enter the WebView JavaScript heap.
+- `${vault:<key>}` templates in `vault_headers` are resolved strictly inside Rust, and each key is only sent to its `[http.vault_key_origins]` entries.
+- The older `[http].allow_vault_keys` list still works, but an unbound key may be sent to **every** `allow_origins` entry (a startup warning is printed when there are several). Unbound keys are never sent to loopback through `allow_localhost`; bind the key to e.g. `http://127.0.0.1:11434` if a local server needs it.
+- Injection keeps the secret out of the request code, not out of responses: do not bind a key to an origin that echoes request headers back.

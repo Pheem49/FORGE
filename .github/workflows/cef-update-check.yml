@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -52,29 +53,45 @@ jobs:
         run: |
           set -euo pipefail
           BRANCH="chore/bump-cef-${LATEST_CRATE}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "${BRANCH}"
+          TITLE="chore(cef): bump pinned Chromium CEF to ${LATEST_FULL}"
 
-          sed -i "s/^cef = \"${CURRENT_CRATE}\"/cef = \"${LATEST_CRATE}\"/" Cargo.toml
-          sed -i "s/^pub const DEFAULT_CEF_VERSION: &str = \"${CURRENT_FULL}\";/pub const DEFAULT_CEF_VERSION: &str = \"${LATEST_FULL}\";/" crates/forge/src/manifest.rs
-          sed -i "s/^pub const CHROMIUM_MAJOR_VERSION: u32 = [0-9]*;/pub const CHROMIUM_MAJOR_VERSION: u32 = ${LATEST_MAJOR};/" crates/forge/src/manifest.rs
-          sed -i "s/forge-cef-linux-${CURRENT_CRATE}/forge-cef-linux-${LATEST_CRATE}/g" .github/workflows/ci.yml
-          sed -i "s/forge-cef-windows-${CURRENT_CRATE}/forge-cef-windows-${LATEST_CRATE}/g" .github/workflows/ci.yml
-          sed -i "s/forge-cef-macos-${CURRENT_CRATE}/forge-cef-macos-${LATEST_CRATE}/g" .github/workflows/ci.yml
+          # Never overwrite an existing bump branch: a maintainer may have pushed fixes to it.
+          if git ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null; then
+            echo "Branch ${BRANCH} already exists; leaving it untouched."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B "${BRANCH}"
 
-          git add Cargo.toml crates/forge/src/manifest.rs .github/workflows/ci.yml
-          if git diff --cached --quiet; then
-            echo "No effective changes to commit."
-            exit 0
+            # GITHUB_TOKEN may not push changes under .github/workflows/, so ci.yml derives its
+            # CEF cache keys from manifest.rs and must not be edited here.
+            sed -i "s/^cef = \"${CURRENT_CRATE}\"/cef = \"${LATEST_CRATE}\"/" Cargo.toml
+            sed -i "s/^pub const DEFAULT_CEF_VERSION: &str = \"${CURRENT_FULL}\";/pub const DEFAULT_CEF_VERSION: \&str = \"${LATEST_FULL}\";/" crates/forge/src/manifest.rs
+            sed -i "s/^pub const CHROMIUM_MAJOR_VERSION: u32 = [0-9]*;/pub const CHROMIUM_MAJOR_VERSION: u32 = ${LATEST_MAJOR};/" crates/forge/src/manifest.rs
+            cargo update -p cef --precise "${LATEST_FULL}"
+
+            git add Cargo.toml Cargo.lock crates/forge/src/manifest.rs
+            if git diff --cached --quiet; then
+              echo "No effective changes to commit."
+              exit 0
+            fi
+
+            git commit -m "${TITLE}"
+            git push origin "${BRANCH}"
+            gh workflow run ci.yml --ref "${BRANCH}"
           fi
 
-          git commit -m "chore(cef): bump pinned Chromium CEF to ${LATEST_FULL}"
-          git push --force-with-lease origin "${BRANCH}"
-
           if ! gh pr view "${BRANCH}" >/dev/null 2>&1; then
-            gh pr create \
-              --head "${BRANCH}" \
-              --title "chore(cef): bump pinned Chromium CEF to ${LATEST_FULL}" \
-              --body "Automated Chromium / \`cef-rs\` update check.\n\n- Previous: \`${CURRENT_FULL}\`\n- New: \`${LATEST_FULL}\`\n\nPlease verify the 3-OS live CEF smoke test matrix (\`smoke-linux-cef\`, \`smoke-windows-cef\`, \`smoke-macos-cef\`) passes before merging."
+            {
+              echo "Automated Chromium / \`cef-rs\` update check."
+              echo
+              echo "- Previous: \`${CURRENT_FULL}\`"
+              echo "- New: \`${LATEST_FULL}\`"
+              echo
+              echo "CI was dispatched on this branch. Verify the 3-OS live CEF smoke tests (\`smoke-linux-cef\`, \`smoke-windows-cef\`, \`smoke-macos-cef\`) pass before merging."
+            } > "${RUNNER_TEMP}/pr-body.md"
+            if ! gh pr create --base main --head "${BRANCH}" --title "${TITLE}" --body-file "${RUNNER_TEMP}/pr-body.md"; then
+              echo "::error::Pushed ${BRANCH} but could not open a PR. Enable Settings > Actions > General > 'Allow GitHub Actions to create and approve pull requests', or open it manually: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${BRANCH}?expand=1"
+              exit 1
+            fi
           fi

@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -26,6 +27,10 @@ use crate::{App, Plugin, State, impl_forge_schema};
 
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024; // 1 MiB
 const MAX_ARTIFACT_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB
+const MANIFEST_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
+/// Artifact downloads have no total deadline (bundled Chromium apps exceed 100 MB); they are
+/// aborted only when the connection delivers no data at all for this long.
+const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 const INITIAL_BUFFER_CAP: u64 = 1024 * 1024; // Never preallocate > 1 MiB from untrusted Content-Length
 
 /// Metadata returned by `updater.check` when a newer signed release is available.
@@ -102,29 +107,50 @@ pub trait UpdateApplier: Send + Sync + 'static {
 }
 
 /// Default HTTPS `ureq` transport adapter with HTTPS-only enforcement and bounded reads.
+/// Manifests have a total deadline; artifact downloads only time out when the transfer stalls.
 pub struct UreqUpdateTransport {
     agent: ureq::Agent,
+    manifest_timeout: Duration,
 }
 
 impl Default for UreqUpdateTransport {
     fn default() -> Self {
+        Self::with_timeouts(MANIFEST_TOTAL_TIMEOUT, DOWNLOAD_STALL_TIMEOUT)
+    }
+}
+
+impl UreqUpdateTransport {
+    fn with_timeouts(manifest_timeout: Duration, stall_timeout: Duration) -> Self {
         let cfg = ureq::Agent::config_builder()
             .https_only(!cfg!(debug_assertions))
             .max_redirects(5)
-            .timeout_global(Some(std::time::Duration::from_secs(60)))
+            .timeout_resolve(Some(stall_timeout))
+            .timeout_connect(Some(stall_timeout))
+            .timeout_recv_response(Some(stall_timeout))
+            .timeout_per_read(Some(stall_timeout))
             .build();
-        Self { agent: cfg.into() }
+        Self {
+            agent: cfg.into(),
+            manifest_timeout,
+        }
     }
 }
 
 impl UpdateTransport for UreqUpdateTransport {
     fn fetch_manifest(&self, url: &str) -> Result<UpdateReleaseManifest, ForgeError> {
-        let res = self.agent.get(url).call().map_err(|e| {
-            ForgeError::internal(
-                "UPDATER_NETWORK_ERROR",
-                format!("failed to fetch '{url}': {e}"),
-            )
-        })?;
+        let res = self
+            .agent
+            .get(url)
+            .config()
+            .timeout_global(Some(self.manifest_timeout))
+            .build()
+            .call()
+            .map_err(|e| {
+                ForgeError::internal(
+                    "UPDATER_NETWORK_ERROR",
+                    format!("failed to fetch '{url}': {e}"),
+                )
+            })?;
         let mut limited = res.into_body().into_reader().take(MAX_MANIFEST_BYTES + 1);
         let mut bytes = Vec::with_capacity(4096);
         limited.read_to_end(&mut bytes).map_err(|e| {
@@ -256,12 +282,8 @@ impl UpdateApplier for OsUpdateApplier {
             .is_some_and(|n| n.ends_with(".app.tar.gz"))
             && let Ok(exe) = std::env::current_exe()
             && let Some(app_bundle) = find_enclosing_macos_app(&exe)
-            && let Some(parent_dir) = app_bundle.parent()
         {
-            let file = fs::File::open(staged_artifact).map_err(ForgeError::from)?;
-            let gz = flate2::read::GzDecoder::new(file);
-            let mut archive = tar::Archive::new(gz);
-            archive.unpack(parent_dir).map_err(ForgeError::from)?;
+            replace_app_bundle(staged_artifact, &app_bundle)?;
             return Ok(ApplyOutcome::InstalledNeedsRestart {
                 version: version.to_string(),
             });
@@ -272,6 +294,87 @@ impl UpdateApplier for OsUpdateApplier {
             path: staged_artifact.to_path_buf(),
         })
     }
+}
+
+/// Removes the wrapped directory on drop so failed updates never leave partial bundles behind.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+struct RemoveDirOnDrop(PathBuf);
+
+#[cfg(any(target_os = "macos", all(test, unix)))]
+impl Drop for RemoveDirOnDrop {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Replaces `app_bundle` with the single `.app` inside `archive_path`.
+///
+/// The archive is fully extracted beside the installed bundle (same volume, so renames are
+/// atomic) before the installed bundle is touched. A failed extraction leaves the installed app
+/// unchanged, and a failed swap restores it.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn replace_app_bundle(archive_path: &Path, app_bundle: &Path) -> Result<(), ForgeError> {
+    let parent_dir = app_bundle.parent().ok_or_else(|| {
+        ForgeError::internal(
+            "UPDATER_INSTALL_FAILED",
+            "installed .app bundle has no parent directory",
+        )
+    })?;
+    let token = crate::util::random_hex_token::<8>()
+        .map_err(|e| ForgeError::internal("UPDATER_INSTALL_FAILED", e.to_string()))?;
+    let work_dir = parent_dir.join(format!(".forge-update-{token}"));
+    fs::create_dir(&work_dir).map_err(ForgeError::from)?;
+    let cleanup = RemoveDirOnDrop(work_dir.clone());
+
+    let unpack_dir = work_dir.join("new");
+    fs::create_dir(&unpack_dir).map_err(ForgeError::from)?;
+    let file = fs::File::open(archive_path).map_err(ForgeError::from)?;
+    tar::Archive::new(flate2::read::GzDecoder::new(file))
+        .unpack(&unpack_dir)
+        .map_err(ForgeError::from)?;
+
+    let mut new_bundles = Vec::new();
+    for entry in fs::read_dir(&unpack_dir).map_err(ForgeError::from)? {
+        let entry = entry.map_err(ForgeError::from)?;
+        let path = entry.path();
+        // `file_type` does not follow symlinks, so a linked `.app` is never accepted.
+        if entry.file_type().map_err(ForgeError::from)?.is_dir()
+            && path.extension().is_some_and(|e| e == "app")
+            && path.join("Contents/MacOS").is_dir()
+        {
+            new_bundles.push(path);
+        }
+    }
+    let [new_bundle] = new_bundles.as_slice() else {
+        return Err(ForgeError::bad_request(
+            "UPDATER_INVALID_ARTIFACT",
+            format!(
+                "update archive must contain exactly one valid top-level .app bundle (found {})",
+                new_bundles.len()
+            ),
+        ));
+    };
+
+    let previous = work_dir.join("previous.app");
+    fs::rename(app_bundle, &previous).map_err(ForgeError::from)?;
+    if let Err(swap_err) = fs::rename(new_bundle, app_bundle) {
+        if let Err(restore_err) = fs::rename(&previous, app_bundle) {
+            // Keep the working directory: it now holds the only copy of the installed app.
+            std::mem::forget(cleanup);
+            return Err(ForgeError::internal(
+                "UPDATER_INSTALL_FAILED",
+                format!(
+                    "failed to install update ({swap_err}) and to restore the previous app ({restore_err}); it is preserved at '{}'",
+                    previous.display()
+                ),
+            ));
+        }
+        return Err(ForgeError::internal(
+            "UPDATER_INSTALL_FAILED",
+            format!("failed to install update; previous version restored: {swap_err}"),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -712,5 +815,143 @@ fn infer_safe_filename(url: &str, app_name: &str, version: &str) -> String {
         format!("{}-{version}.bin", sanitize_identifier(app_name))
     } else {
         trimmed.to_string()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn write_bundle_archive(path: &Path, files: &[(&str, &str)]) {
+        let gz = flate2::write::GzEncoder::new(
+            fs::File::create(path).unwrap(),
+            flate2::Compression::fast(),
+        );
+        let mut tar = tar::Builder::new(gz);
+        for (name, body) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(body.len() as u64);
+            header.set_mode(0o755);
+            tar.append_data(&mut header, name, body.as_bytes()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+    }
+
+    fn installed_app(root: &Path) -> PathBuf {
+        let app = root.join("Renamed By User.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::write(app.join("Contents/MacOS/demo"), "old").unwrap();
+        fs::write(app.join("Contents/stale.txt"), "stale").unwrap();
+        app
+    }
+
+    fn assert_no_leftovers(root: &Path) {
+        let count = fs::read_dir(root)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".forge-update-")
+            })
+            .count();
+        assert_eq!(count, 0, "update working directory must be removed");
+    }
+
+    #[test]
+    fn replace_app_bundle_swaps_whole_bundle_at_installed_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let app = installed_app(tmp.path());
+        let archive = tmp.path().join("Demo.app.tar.gz");
+        write_bundle_archive(&archive, &[("Demo.app/Contents/MacOS/demo", "new")]);
+
+        replace_app_bundle(&archive, &app).unwrap();
+
+        let exe = app.join("Contents/MacOS/demo");
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "new");
+        assert_eq!(
+            fs::metadata(&exe).unwrap().permissions().mode() & 0o111,
+            0o111
+        );
+        assert!(!app.join("Contents/stale.txt").exists());
+        assert!(!tmp.path().join("Demo.app").exists());
+        assert_no_leftovers(tmp.path());
+    }
+
+    #[test]
+    fn replace_app_bundle_keeps_installed_app_when_archive_is_bad() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = installed_app(tmp.path());
+        let archive = tmp.path().join("Demo.app.tar.gz");
+
+        let big = "x".repeat(200_000);
+        write_bundle_archive(&archive, &[("Demo.app/Contents/MacOS/demo", &big)]);
+        let bytes = fs::read(&archive).unwrap();
+        fs::write(&archive, &bytes[..bytes.len() / 2]).unwrap();
+        replace_app_bundle(&archive, &app).expect_err("truncated archive");
+
+        write_bundle_archive(&archive, &[("README.txt", "no app here")]);
+        let err = replace_app_bundle(&archive, &app).expect_err("archive without .app");
+        assert_eq!(err.code, "UPDATER_INVALID_ARTIFACT");
+
+        assert_eq!(
+            fs::read_to_string(app.join("Contents/MacOS/demo")).unwrap(),
+            "old"
+        );
+        assert!(app.join("Contents/stale.txt").exists());
+        assert_no_leftovers(tmp.path());
+    }
+
+    /// Serves one response of `chunks` bytes, one byte per `gap`, then stalls if `hang`.
+    #[cfg(debug_assertions)]
+    fn serve_slowly(chunks: usize, gap: Duration, hang: bool) -> String {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/app.bin", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = sock.read(&mut [0u8; 4096]);
+            let total = chunks + usize::from(hang);
+            let _ = write!(sock, "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\n\r\n");
+            for _ in 0..chunks {
+                std::thread::sleep(gap);
+                let _ = sock.write_all(b"x");
+            }
+            if hang {
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+        url
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn slow_artifact_download_outlives_timeouts_but_stalled_one_fails() {
+        // Both timeouts are 500 ms; the slow transfer takes ~1 s in total but never stalls.
+        let limit = Duration::from_millis(500);
+        let transport = UreqUpdateTransport::with_timeouts(limit, limit);
+
+        let slow = serve_slowly(20, Duration::from_millis(50), false);
+        let started = std::time::Instant::now();
+        let bytes = transport.download_artifact(&slow, &mut |_, _| {}).unwrap();
+        assert_eq!(bytes.len(), 20);
+        assert!(started.elapsed() > limit);
+
+        let stalled = serve_slowly(1, Duration::ZERO, true);
+        let started = std::time::Instant::now();
+        let err = transport
+            .download_artifact(&stalled, &mut |_, _| {})
+            .expect_err("stalled download must time out");
+        assert_eq!(err.code, "UPDATER_NETWORK_ERROR");
+        assert!(started.elapsed() < Duration::from_secs(4));
+
+        // Manifests keep a total deadline even while data trickles in.
+        let slow_manifest = serve_slowly(20, Duration::from_millis(50), false);
+        let err = transport
+            .fetch_manifest(&slow_manifest)
+            .expect_err("manifest total deadline");
+        assert_eq!(err.code, "UPDATER_NETWORK_ERROR");
     }
 }

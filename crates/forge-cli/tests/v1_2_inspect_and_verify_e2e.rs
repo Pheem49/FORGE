@@ -219,12 +219,11 @@ fn ai_local_template_scaffolds_sqlite_vault_http_and_parses_manifest() {
 
     assert!(manifest.runtime.is_hybrid());
     assert!(manifest.http.allow_localhost);
-    assert!(
-        manifest
-            .http
-            .allow_vault_keys
-            .contains(&"openai_api_key".to_string())
+    assert_eq!(
+        manifest.http.vault_key_origins["openai_api_key"],
+        ["https://api.openai.com"]
     );
+    assert!(manifest.http.allow_vault_keys.is_empty());
     assert!(
         !manifest
             .permissions

@@ -30,11 +30,11 @@ allow_origins = [
   "https://api.openai.com",
   "https://api.anthropic.com",
 ]
-# Only explicitly allow-listed OS keychain entries may be injected by Rust into outbound HTTP headers.
-allow_vault_keys = [
-  "openai_api_key",
-  "anthropic_api_key",
-]
+
+# OS keychain entries Rust may inject into outbound HTTP headers, each bound to its own provider.
+[http.vault_key_origins]
+openai_api_key = ["https://api.openai.com"]
+anthropic_api_key = ["https://api.anthropic.com"]
 
 [permissions]
 mode = "enforce"

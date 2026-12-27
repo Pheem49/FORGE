@@ -1018,7 +1018,14 @@ pub struct HttpConfig {
     pub allow_localhost: bool,
     /// Explicit allow-list of `VaultPlugin` secret keys permitted inside `vault_headers`
     /// (`${vault:<key>}`) interpolation. Empty by default to prevent secret exfiltration.
+    ///
+    /// Keys listed only here may be sent to *any* entry of `allow_origins`. Prefer
+    /// `vault_key_origins`, which binds each key to the origins that need it.
     pub allow_vault_keys: Vec<String>,
+    /// Binds a vault key to the only origins it may be sent to, using `allow_origins` pattern
+    /// syntax. Takes precedence over `allow_vault_keys`; listing a key here is sufficient to
+    /// permit it. The request URL must still be allowed by `allow_origins` / `allow_localhost`.
+    pub vault_key_origins: BTreeMap<String, Vec<String>>,
     #[serde(default = "default_http_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "default_http_max_response_bytes")]
@@ -1034,6 +1041,7 @@ impl Default for HttpConfig {
             allow_http: false,
             allow_localhost: false,
             allow_vault_keys: Vec::new(),
+            vault_key_origins: BTreeMap::new(),
             timeout_ms: default_http_timeout_ms(),
             max_response_bytes: default_http_max_response_bytes(),
             max_redirects: default_http_max_redirects(),
