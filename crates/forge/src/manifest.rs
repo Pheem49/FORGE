@@ -320,10 +320,10 @@ impl Default for WindowConfig {
 /// Canonical pinned CEF crate/distribution version (`<crate-version>+<chromium-cef-version>`).
 ///
 /// Shared across `forge-app`, `forge-app-cli`, and CI cache keys as the single source of truth.
-pub const DEFAULT_CEF_VERSION: &str = "156.7.0+156.0.31";
+pub const DEFAULT_CEF_VERSION: &str = "158.1.1+158.0.7";
 
 /// Chromium major version corresponding to [`DEFAULT_CEF_VERSION`].
-pub const CHROMIUM_MAJOR_VERSION: u32 = 156;
+pub const CHROMIUM_MAJOR_VERSION: u32 = 158;
 
 /// OS process sandbox policy for the Chromium Embedded Framework (`--runtime cef`) engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
