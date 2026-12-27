@@ -42,7 +42,7 @@ async fn security_presets_enforce_least_privilege_and_local_ai_blocks_vault_get_
     app.assert_allowed("http.stream");
     app.assert_allowed("vault.set");
 
-    // Denied by local-ai zero-key-leak guard despite `vault.*` in explicit allow!
+    // Denied by the local-ai preset despite `vault.*` in explicit allow!
     app.assert_denied("vault.get");
     let err = app
         .invoke::<_, String>("vault.get", json!({}))

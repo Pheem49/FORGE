@@ -77,7 +77,7 @@ const bytes = await window.forge.invoke("http.request_bytes", {
   url: "https://api.github.com/repos/Pheem49/FORGE/tarball",
 });
 
-// Zero-key-leak SSE streaming with cooperative cancellation (see docs/local-ai-apps.md)
+// SSE streaming with Rust-side key injection and cooperative cancellation (see docs/local-ai-apps.md)
 const handle = window.forge.stream(
   "http.stream",
   {

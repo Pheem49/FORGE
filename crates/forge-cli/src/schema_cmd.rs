@@ -250,7 +250,7 @@ pub fn render_forge_toml_schema() -> Value {
             },
             "http": {
                 "type": "object",
-                "description": "Origin allow-list, localhost AI server opt-in, and zero-key-leak vault header keys for HttpPlugin.",
+                "description": "Origin allow-list, localhost AI server opt-in, and vault keys injected into request headers for HttpPlugin.",
                 "additionalProperties": false,
                 "properties": {
                     "allow_origins": { "type": "array", "items": { "type": "string" } },

@@ -23,7 +23,7 @@ pub struct PermissionsInitOptions {
     /// written under `[permissions].presets`.
     pub presets: Vec<PermissionPreset>,
     /// When `false` (default), `vault.get` is placed in `[permissions].deny` rather than `allow`
-    /// to uphold zero-key-leak least-privilege security.
+    /// so page JavaScript cannot read stored secrets.
     pub include_secrets: bool,
 }
 

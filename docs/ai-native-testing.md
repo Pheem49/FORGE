@@ -1,6 +1,6 @@
 # "Axum for Desktop" & AI-Agent-Native Testing (`Router`, `test_harness`, `forge verify`)
 
-FORGE is engineered as **Axum for Desktop** and the **most testable, AI-agent-native Rust desktop framework**: organize feature modules with composable `Router`s and middleware, then verify 95%+ of commands, permissions, streaming, plugins, and Rust↔TS contracts in `< 1 second` without a GUI or WebDriver.
+FORGE is engineered as **Axum for Desktop** and the **most testable, AI-agent-native Rust desktop framework**: organize feature modules with composable `Router`s and middleware, then verify commands, permissions, streaming, plugins, and Rust↔TS contracts in `< 1 second` without a GUI or WebDriver.
 
 ---
 
@@ -49,7 +49,7 @@ pub fn build_app() -> App {
 }
 ```
 
-When no middleware is attached, FORGE uses a zero-allocation fast path preserving full `187k ops/s` IPC throughput.
+When no middleware is attached, FORGE uses a zero-allocation fast path that adds no middleware cost to IPC calls.
 
 ---
 

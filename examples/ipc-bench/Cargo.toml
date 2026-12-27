@@ -1,0 +1,17 @@
+[package]
+name = "ipc-bench"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+default = ["webview"]
+webview = ["forge/webview"]
+cef = ["forge/cef"]
+
+[dependencies]
+forge = { package = "forge-app", path = "../../crates/forge", default-features = false }
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

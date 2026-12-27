@@ -1,6 +1,6 @@
 # Chromium Embedded Framework (`cef`) Runtime
 
-FORGE supports running identical application code on either the OS system WebView (`tao` + `wry`) or a bundled **Chromium 156** engine via **`cef-rs`** (`--runtime cef`).
+FORGE supports running identical application code on either the OS system WebView (`tao` + `wry`) or a bundled **Chromium 158** engine via **`cef-rs`** (`--runtime cef`).
 
 ---
 
@@ -38,14 +38,14 @@ linux = "cef"
 [runtime.cef]
 sandbox = "auto" # "auto" (default) | "enforce" | "disabled"
 # Optional CEF distribution override (defaults to forge::DEFAULT_CEF_VERSION):
-# version = "156.7.0+156.0.31"
+# version = "158.1.1+158.0.7"
 ```
 
 ### Cargo Feature Flags
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "1.2", default-features = false }
+forge = { package = "forge-app", version = "1.3", default-features = false }
 
 [features]
 default = ["webview"]
@@ -88,7 +88,7 @@ Verify headless and live Chromium execution:
 ```bash
 FORGE_SMOKE_TEST=1 forge dev --runtime cef
 # Output:
-# [FORGE_SMOKE_TEST] ready runtime=cef ua=Mozilla/5.0 (X11; Linux x86_64) ... Chrome/156.0.0.0 Safari/537.36
+# [FORGE_SMOKE_TEST] ready runtime=cef ua=Mozilla/5.0 (X11; Linux x86_64) ... Chrome/158.0.0.0 Safari/537.36
 ```
 
 ---
@@ -109,6 +109,7 @@ Chromium spawns helper processes (`--type=renderer`, `--type=gpu-process`, `--ty
   - `"auto"` (default): probes the host OS (Linux unprivileged user namespaces / setuid `chrome-sandbox`, macOS `libcef_sandbox.dylib`). Enables `no_sandbox = 0` whenever supported and falls back to `no_sandbox = 1` with a startup warning in restricted containers or unsupported hosts (`forge doctor` reports exact host status).
   - `"enforce"`: fails closed at startup if the OS process sandbox cannot be enabled.
   - `"disabled"`: explicitly opts out (`no_sandbox = 1`).
+  - **Windows has no CEF OS sandbox yet:** FORGE does not link `cef_sandbox.lib`, so `"auto"` runs Chromium unsandboxed and `"enforce"` refuses to start. Prefer `--runtime webview` on Windows if the app displays untrusted content.
 - **Native macOS `.app` & Helper Bundling:** `forge build --runtime cef --format app` and `forge dev --runtime cef` on macOS natively stage `Contents/Frameworks/Chromium Embedded Framework.framework` and all five Chromium Helper `.app` bundles (`Helper (GPU)`, `Helper (Renderer)`, `Helper (Plugin)`, `Helper (Alerts)`, `Helper`) without requiring external `bundle-cef-app` binaries. Packaged macOS bundles load the framework relative to `Contents/Frameworks/` without needing `CEF_PATH`.
 - **Chromium Version Lifecycle:** `forge::DEFAULT_CEF_VERSION` is the single source of truth shared by `forge-app`, `forge-app-cli`, and CI, paired with a weekly automated update-check workflow (`.github/workflows/cef-update-check.yml`) that opens version-bump PRs (this needs the repository setting *Actions → General → Allow GitHub Actions to create and approve pull requests*) verified by the 3-OS live CEF smoke test matrix.
 

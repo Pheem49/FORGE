@@ -1,6 +1,6 @@
 # Getting Started with FORGE
 
-**FORGE** is a Rust-first desktop application platform (**"Write once. Choose your runtime. Ship anywhere."**). Build cross-platform desktop apps with **Rust** for backend logic and **Vanilla JS**, **React**, **Vue 3**, or **Svelte 5** for the UI—then switch between the lightweight **OS System WebView** (`WRY`) and embedded **Chromium 156** (`CEF`) without changing a single line of application code.
+**FORGE** is a Rust-first desktop application platform (**"Write once. Choose your runtime. Ship anywhere."**). Build cross-platform desktop apps with **Rust** for backend logic and **Vanilla JS**, **React**, **Vue 3**, or **Svelte 5** for the UI—then switch between the lightweight **OS System WebView** (`WRY`) and embedded **Chromium 158** (`CEF`) without changing a single line of application code.
 
 ---
 
@@ -142,7 +142,7 @@ Start your app with live reload using either runtime—zero code changes require
 # OS System WebView (WRY + TAO)
 forge dev --runtime webview
 
-# Embedded Chromium 156 (CEF Views API — auto-cached in ~/.cache/forge/cef)
+# Embedded Chromium 158 (CEF Views API — auto-cached in ~/.cache/forge/cef)
 forge dev --runtime cef
 ```
 

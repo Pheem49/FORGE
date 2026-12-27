@@ -35,7 +35,7 @@ export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [streaming, setStreaming] = useState(false);
-  const [statusMsg, setStatusMsg] = useState("Ready — SQLite FTS5 & Zero-Key-Leak SSE active");
+  const [statusMsg, setStatusMsg] = useState("Ready — SQLite FTS5 & SSE streaming active");
 
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [noteTitle, setNoteTitle] = useState("");
@@ -377,7 +377,7 @@ export function App() {
               className={provider === "openai" ? "tab active" : "tab"}
               onClick={() => switchProvider("openai")}
             >
-              Cloud (Zero-Key-Leak Vault)
+              Cloud (key from Vault)
             </button>
           </div>
           <div className="controls">

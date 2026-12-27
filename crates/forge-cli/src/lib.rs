@@ -124,7 +124,7 @@ pub enum TemplateChoice {
     React,
     Vue,
     Svelte,
-    /// Local-First AI Workbench (SQLite FTS5, Zero-Key-Leak Vault + SSE Streaming, React + TS)
+    /// Local-First AI Workbench (SQLite FTS5, OS Keychain Vault + SSE Streaming, React + TS)
     #[value(name = "ai-local")]
     AiLocal,
 }
@@ -397,7 +397,7 @@ pub enum PermissionsAction {
         #[arg(long = "preset", value_enum)]
         presets: Vec<PresetChoice>,
 
-        /// Allow `vault.get` in JS instead of denying it by default (weakens zero-key-leak isolation)
+        /// Allow `vault.get` in JS instead of denying it by default (lets page JavaScript read stored secrets)
         #[arg(long)]
         include_secrets: bool,
     },

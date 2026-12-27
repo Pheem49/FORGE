@@ -22,7 +22,7 @@ allow = ["kb.*", "chat.*"]
 | `desktop-core` | `window.*`, `event.*`, `screen.*` | *(none)* | Multi-window controls, push events, display info. |
 | `standard-ui` | `desktop-core` + `dialog.*`, `clipboard.*`, `notification.*`, `opener.open_url` | *(none)* | Typical desktop productivity apps. |
 | `local-storage` | `fs.*`, `store.*`, `sqlite.query`, `sqlite.execute`, `sqlite.transaction`, `sqlite.vector_search` | *(none)* | Offline-first & local-data apps. |
-| `local-ai` | `sqlite.query`, `sqlite.execute`, `sqlite.vector_search`, `http.stream`, `vault.set`, `vault.delete`, `sidecar.*` | **`vault.get`** | Local-First AI & RAG apps — enforces zero-key-leak OS Keychain isolation automatically! |
+| `local-ai` | `sqlite.query`, `sqlite.execute`, `sqlite.vector_search`, `http.stream`, `vault.set`, `vault.delete`, `sidecar.*` | **`vault.get`** | Local-First AI & RAG apps — page JavaScript cannot read stored OS Keychain secrets |
 
 Per-window presets are also supported under `[permissions.windows.<label>].presets`.
 
@@ -61,13 +61,13 @@ Outputs a clear verdict (`ALLOW` / `DENY`) and exact provenance (`preset:local-a
 
 ## 3. Zero Version-Mismatch Guard (`forge doctor` & `forge inspect`)
 
-FORGE ships all 16 native plugins, the CLI, the bundler, the signer, and the TypeScript SDK on one lockstep version (`1.2.x`). To prevent subtle upgrade drift across your machine and repository:
+FORGE ships all 16 native plugins, the CLI, the bundler, the signer, and the TypeScript SDK on one lockstep version (`1.3.x`). To prevent subtle upgrade drift across your machine and repository:
 
 - **`forge doctor`** and **`forge inspect --check`** / **`forge verify`** automatically compare `MAJOR.MINOR` across:
   1. `forge-app-cli` (`forge` binary)
   2. `forge-app` (`Cargo.lock` or `Cargo.toml`)
   3. `forge-app-api` (`package.json`, when present)
-- Patch releases (`1.2.0` vs `1.2.4`) pass cleanly; `MAJOR.MINOR` mismatches fail with an actionable upgrade/alignment hint.
+- Patch releases (`1.3.0` vs `1.3.4`) pass cleanly; `MAJOR.MINOR` mismatches fail with an actionable upgrade/alignment hint.
 
 ---
 

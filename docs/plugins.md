@@ -23,7 +23,7 @@ FORGE ships modular, capability-gated desktop plugins under `forge::plugins`. Re
 | `StorePlugin` | `plugin-store` | `store.*` | Atomic JSON key-value store confined inside app data (see [Store, Autostart & HTTP](store-autostart-http.md)). |
 | `LogPlugin` | `plugin-log` | `log.*` | Rolling file logger and crash reports (see [Lifecycle & Logging](lifecycle-and-logging.md)). |
 | `AutostartPlugin` | `plugin-autostart` | `autostart.*` | Cross-OS launch-at-login integration (see [Store, Autostart & HTTP](store-autostart-http.md)). |
-| `HttpPlugin` | `plugin-http` | `http.*` | Allow-listed CORS-free HTTP/SSE streaming client with zero-key-leak `${vault:<key>}` injection (see [Store, Autostart & HTTP](store-autostart-http.md) and [Local-First & AI Apps](local-ai-apps.md)). |
+| `HttpPlugin` | `plugin-http` | `http.*` | Allow-listed CORS-free HTTP/SSE streaming client with Rust-side `${vault:<key>}` injection (see [Store, Autostart & HTTP](store-autostart-http.md) and [Local-First & AI Apps](local-ai-apps.md)). |
 
 ---
 

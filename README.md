@@ -10,7 +10,7 @@
 
 ## What is FORGE?
 
-**FORGE** is a Rust-first desktop application platform and builder. Build cross-platform desktop apps using **Rust** for application logic and **Vanilla JS**, **React**, **Vue 3**, or **Svelte 5** for the UI—then switch between the lightweight **OS System WebView** (`WRY`) and **Chromium 156** (`CEF`) without changing a single line of application code.
+**FORGE** is a Rust-first desktop application platform and builder. Build cross-platform desktop apps using **Rust** for application logic and **Vanilla JS**, **React**, **Vue 3**, or **Svelte 5** for the UI—then switch between the lightweight **OS System WebView** (`WRY`) and **Chromium 158** (`CEF`) without changing a single line of application code.
 
 ---
 
@@ -18,15 +18,25 @@
 
 | | System WebView (`--runtime webview`) | Chromium (`--runtime cef`) |
 | :--- | :--- | :--- |
-| **Engine** | WebKitGTK / WebView2 / WKWebView | Embedded Chromium 156 (CEF Views API) |
+| **Engine** | WebKitGTK / WebView2 / WKWebView | Embedded Chromium 158 (CEF Views API) |
 | **Rendering** | Native OS WebView | Identical Blink + V8 on Linux, Windows & macOS |
 | **Bundle Size** | ~2–6 MB standalone / `.deb` / NSIS | Self-contained Chromium bundle / AppImage |
 | **Code Changes** | None | None |
 
+**IPC speed through a real window** (page JavaScript → Rust → page, Linux laptop, median of 5 launches):
+
+| | WebView (WebKitGTK) | CEF (Chromium 158) |
+| :--- | :--- | :--- |
+| Small JSON call, one at a time | 0.25 ms | 0.79 ms |
+| Small JSON calls, 50 in flight | 11,494 calls/s | 1,641 calls/s |
+| 1 MiB binary round trip | 9.8 ms | 8.7 ms |
+
+The much higher kernel-only figures in [Benchmarks](docs/benchmarks.md) are measured inside Rust and **do not go through a WebView**. Tauri and Electron have not been measured yet.
+
 * **Axum-Style Rust Backend + Optional `#[derive(TsSchema)]`, Binary & Streaming IPC:** Compose feature modules with `Router::nest`, `CommandMiddleware` (`.layer`), and plain `async fn` handlers using `State<T>`, `Option<State<T>>`, `Meta<T>`, `RawBytes`, `Channel<T>`, `WindowHandle`, `AppHandle`, and `AppConfig`—plus `App::command_typed` with `#[derive(TsSchema)]` (`features = ["derive"]`) or zero-macro `impl_forge_schema!` for automatic TypeScript typegen via `forge bindings`.
-* **Built for Local-First & AI Desktop Apps:** Bundled sandboxed `SqlitePlugin` (WAL + migrations + FTS5 + pure-Rust hybrid vector search), zero-key-leak SSE streaming (`VaultPlugin` → `http.stream` `${vault:<key>}` + `[http].allow_localhost`), managed `SidecarPlugin` daemons (`llama-server` / `ollama` / `python` with auto-port, health probes, and zero-orphan `on_exit` teardown), and `forge new --template ai-local`.
-* **AI-Agent-Native Sub-ms Headless Testing (`forge verify`):** Verify 95%+ of your desktop app in `0.68 ms/boot` via `App::test_harness()` (`ipc_trace()`, `assert_emitted::<T>()`, `assert_allowed()`/`assert_denied()`), single-command `forge verify --json` + `forge inspect --json`, `forge new --ai`, and 6-target 3-OS live smoke tests (`FORGE_SMOKE_TEST=1`).
-* **Zero-Config-Hell Security & All-in-One Batteries:** Single-file `forge.toml` with IDE autocomplete (`forge schema`), audited least-privilege presets (`presets = ["desktop-core", "local-ai"]`), `forge permissions explain`, 16 lockstep plugins in one `forge-app` crate with automated CLI ↔ Cargo ↔ npm version-alignment checks in `forge doctor` & `forge inspect`, 256-bit `X-Forge-Token` CSRF protection, configurable CEF OS sandbox, SSRF-checked `HttpPlugin`, SQLite authorizer confinement, and canonical symlink-safe sandboxing.
+* **Built for Local-First & AI Desktop Apps:** Bundled sandboxed `SqlitePlugin` (WAL + migrations + FTS5 + pure-Rust hybrid vector search), SSE streaming with API keys injected in Rust (`VaultPlugin` → `http.stream` `${vault:<key>}`; page JavaScript cannot read stored keys while `vault.get` is denied) and `[http].allow_localhost`, managed `SidecarPlugin` daemons (`llama-server` / `ollama` / `python` with auto-port, health probes, and zero-orphan `on_exit` teardown), and `forge new --template ai-local`.
+* **AI-Agent-Native Sub-ms Headless Testing (`forge verify`):** Test your Rust commands, permissions, and events without a window in `0.68 ms/boot` via `App::test_harness()` (`ipc_trace()`, `assert_emitted::<T>()`, `assert_allowed()`/`assert_denied()`), single-command `forge verify --json` + `forge inspect --json`, `forge new --ai`, and 6-target 3-OS live smoke tests (`FORGE_SMOKE_TEST=1`).
+* **Zero-Config-Hell Security & All-in-One Batteries:** Single-file `forge.toml` with IDE autocomplete (`forge schema`), audited least-privilege presets (`presets = ["desktop-core", "local-ai"]`), `forge permissions explain`, 16 lockstep plugins in one `forge-app` crate with automated CLI ↔ Cargo ↔ npm version-alignment checks in `forge doctor` & `forge inspect`, 256-bit `X-Forge-Token` CSRF protection, configurable CEF OS sandbox on Linux and macOS (**not available on Windows yet**, where CEF runs unsandboxed), SSRF-checked `HttpPlugin`, SQLite authorizer confinement, and canonical symlink-safe sandboxing.
 * **Trusted Cross-OS Bundler & OTA Updater:** `forge build` generates icons, embeds UI assets, packages `.deb`, `.AppImage`, `.tar.gz`, NSIS `.exe`, WiX v4 `.msi`, `.zip`, native macOS CEF Helper `.app` bundles, `.dmg`, and macOS `--universal` fat binaries, code-signs & notarizes macOS/Windows builds, and emits/merges Ed25519-signed `latest.json` manifests for `UpdaterPlugin`.
 
 ---
@@ -36,7 +46,7 @@
 * **Dual & Per-OS Hybrid Runtimes:** Switch between `webview` and `cef` via a single CLI flag—or mix runtimes per OS in `forge.toml` (e.g., lightweight `webview` on Windows/macOS + bundled Chromium `cef` on Linux to avoid WebKitGTK quirks), with automated `~/.cache/forge/cef` provisioning, unified `[data-forge-drag-region]` custom titlebars, SPA `spa_fallback`, and RFC 9110 HTTP `Range` media streaming.
 * **Full Desktop UX Parity:** Declarative `[windows.<label>]`, close interception (`on_close = "close" | "hide" | "emit"`), `always_on_top`, Dark/Light Theme (`window:theme-changed`), Native Context Menus (`window.show_context_menu`), Screen/Display API (`screen.displays`), native OS file drag & drop (`window:file-drop`), `[tray]`, `[menu]`, single-instance lock, persistent window geometry, and LIFO `App::on_exit` graceful shutdown—across both `webview` and `cef`.
 * **Starter Templates & Typed DX:** `forge new` for `vanilla`, `react`, `vue`, `svelte`, and `ai-local` (Local-First AI Workbench), `--runtime hybrid --ci --ai`, `forge bindings`, `forge inspect`, `forge verify`, `forge runtime`, `forge signer keygen`/`merge`, `forge permissions init`, and `forge doctor`.
-* **16 Native Desktop Plugins (`forge::plugins`):** Sandboxed SQLite (`SqlitePlugin`: WAL + FTS5 + hybrid vector search), Managed Sidecar Daemons (`SidecarPlugin`), Allow-Listed CORS-Free HTTP & Zero-Key-Leak SSE Streaming (`HttpPlugin`), OS Keychain (`VaultPlugin`), Allow-Listed Subprocess Execution (`ShellPlugin`), File Dialogs, Clipboard, OS Notifications, Sandboxed App FS, Atomic KV Store, Rolling File Logger, Launch-at-Login, Safe URL Opener, Global Shortcuts, Custom URI Deep Links, and Ed25519 Signed Auto-Updater.
+* **16 Native Desktop Plugins (`forge::plugins`):** Sandboxed SQLite (`SqlitePlugin`: WAL + FTS5 + hybrid vector search), Managed Sidecar Daemons (`SidecarPlugin`), Allow-Listed CORS-Free HTTP & SSE Streaming with Rust-Side Key Injection (`HttpPlugin`), OS Keychain (`VaultPlugin`), Allow-Listed Subprocess Execution (`ShellPlugin`), File Dialogs, Clipboard, OS Notifications, Sandboxed App FS, Atomic KV Store, Rolling File Logger, Launch-at-Login, Safe URL Opener, Global Shortcuts, Custom URI Deep Links, and Ed25519 Signed Auto-Updater.
 
 ---
 
@@ -90,7 +100,7 @@ If you prefer wiring FORGE manually without `forge new`, add `forge-app` to your
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "1.2", features = ["derive", "plugins", "desktop-ui"] }
+forge = { package = "forge-app", version = "1.3", features = ["derive", "plugins", "desktop-ui"] }
 ```
 
 ---
@@ -103,7 +113,7 @@ forge = { package = "forge-app", version = "1.2", features = ["derive", "plugins
 # Templates: vanilla | react | vue | svelte | ai-local
 # Runtimes:  webview | cef | hybrid (OS WebView on Win/Mac + Chromium CEF on Linux)
 forge new my-app --template react --runtime hybrid --ci --ai
-# Or scaffold a Local-First AI Workbench (SQLite FTS5 + Zero-Key-Leak Vault/SSE):
+# Or scaffold a Local-First AI Workbench (SQLite FTS5 + OS Keychain Vault + SSE Streaming):
 forge new my-ai-app --template ai-local --runtime hybrid --ai
 cd my-app
 npm install

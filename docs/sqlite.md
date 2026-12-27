@@ -10,7 +10,7 @@ FORGE ships an opt-in, hermetically bundled SQLite plugin (`feature = "plugin-sq
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "1.2", features = ["webview", "plugins", "plugin-sqlite"] }
+forge = { package = "forge-app", version = "1.3", features = ["webview", "plugins", "plugin-sqlite"] }
 ```
 
 When scaffolding with `forge new my-ai-app --template ai-local`, `forge/plugin-sqlite` is enabled automatically.

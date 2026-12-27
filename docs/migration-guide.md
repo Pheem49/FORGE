@@ -9,7 +9,7 @@ FORGE brings together the lightweight binary footprint of **System WebViews** (`
 | Concept | Electron | Tauri v2 | FORGE |
 | :--- | :--- | :--- | :--- |
 | Backend language | Node.js / TypeScript | Rust | Rust (zero proc-macros) |
-| Rendering engine | Chromium only | OS WebView only | **OS WebView OR Chromium 156** (`--runtime`) |
+| Rendering engine | Chromium only | OS WebView only | **OS WebView OR Chromium 158** (`--runtime`) |
 | Command registration | `ipcMain.handle("cmd", fn)` | `#[tauri::command]` + `generate_handler![]` | `App::new().command_typed("cmd", fn)` |
 | Shared state | Module globals | `tauri::State<T>` | `forge::State<T>` |
 | Streaming IPC | `webContents.send` / `MessagePort` | `tauri::ipc::Channel<T>` | `forge::Channel<T>` + `window.forge.stream(...)` |

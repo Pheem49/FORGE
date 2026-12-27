@@ -377,7 +377,7 @@ mod tests {
                 "kb.add_note",
                 serde_json::json!({
                     "title": "FORGE Architecture",
-                    "content": "FORGE runs SQLite FTS5 and zero-key-leak SSE streaming natively in Rust."
+                    "content": "FORGE runs SQLite FTS5 and SSE streaming natively in Rust."
                 }),
             )
             .await

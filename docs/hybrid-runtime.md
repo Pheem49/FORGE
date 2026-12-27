@@ -16,7 +16,7 @@ With **FORGE Per-OS Hybrid Runtime**, you ship the best engine for each OS witho
 | :--- | :--- | :--- | :--- |
 | **Windows** | `webview` | Edge WebView2 (Chromium) | ~3–6 MB NSIS / MSI |
 | **macOS** | `webview` (`--universal`) | Apple WKWebView (WebKit) | ~4–8 MB Universal `.dmg` |
-| **Linux** | `cef` | Bundled Chromium 156 (CEF Views) | Self-contained `.AppImage` / `.deb` (zero `libwebkit2gtk` dependency) |
+| **Linux** | `cef` | Bundled Chromium 158 (CEF Views) | Self-contained `.AppImage` / `.deb` (zero `libwebkit2gtk` dependency) |
 
 ---
 
@@ -101,4 +101,4 @@ if (isChromium()) {
 
 - **macOS `--universal` Compatibility:** Because the recommended Hybrid configuration uses `macos = "webview"`, `forge build --universal` builds an Apple Silicon + Intel fat binary on macOS while Linux builds a self-contained CEF bundle from the same `forge.toml`.
 - **Single Signed OTA Feed (`forge signer merge`):** Merging per-OS `latest.json` files validates identical SemVer versions, rejects duplicate platform keys by default, and preserves every Ed25519 signature byte-for-byte without requiring the private key in the publish job.
-- **Process Sandboxing:** Windows (`WebView2`) and macOS (`WKWebView`) inherit native OS WebView sandboxing; Linux (`CEF`) respects `[runtime.cef].sandbox = "auto" | "enforce" | "disabled"` (see [`docs/security.md`](security.md)).
+- **Process Sandboxing:** Windows (`WebView2`) and macOS (`WKWebView`) inherit native OS WebView sandboxing; Linux (`CEF`) respects `[runtime.cef].sandbox = "auto" | "enforce" | "disabled"`. If you choose CEF on Windows, it runs without an OS sandbox for now (see [`docs/security.md`](security.md)).

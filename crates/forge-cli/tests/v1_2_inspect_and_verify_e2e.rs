@@ -230,7 +230,7 @@ fn ai_local_template_scaffolds_sqlite_vault_http_and_parses_manifest() {
             .allow
             .iter()
             .any(|p| p == "vault.get" || p == "vault.*"),
-        "ai-local template must keep vault.get denied by default for zero-key-leak security"
+        "ai-local template must keep vault.get denied by default so JS cannot read stored keys"
     );
 
     let cargo_toml = fs::read_to_string(app_dir.join("Cargo.toml")).expect("read Cargo.toml");
