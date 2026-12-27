@@ -10,7 +10,9 @@
 
 [Website](https://pheem49.github.io/FORGE/) · [Getting started](docs/getting-started.md) · [Docs](#documentation) · [Report a problem](https://github.com/Pheem49/FORGE/issues)
 
-![A FORGE app calling Rust commands from its web UI](docs/assets/forge-workbench.png)
+![The same FORGE app started with the system WebView, then with Chromium](docs/assets/runtime-switch.gif)
+
+*The same app on both runtimes. Build time is cut.*
 
 ## Why
 
