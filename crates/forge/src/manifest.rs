@@ -605,7 +605,7 @@ pub enum PermissionPreset {
     /// Sandboxed app filesystem, KV store, and SQLite (`fs.*`, `store.*`, `sqlite.*`).
     LocalStorage,
     /// Local-first AI apps (`sqlite.query/execute/vector_search`, `http.stream`, `vault.set/delete`,
-    /// `sidecar.*`) with automatic zero-key-leak `deny = ["vault.get"]`.
+    /// `sidecar.*`) with automatic `deny = ["vault.get"]`.
     LocalAi,
 }
 

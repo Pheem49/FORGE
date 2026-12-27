@@ -11,7 +11,7 @@ Scaffold a complete local-first AI workbench in seconds:
 ```bash
 forge new my-ai-studio --template ai-local --runtime hybrid --ai
 cd my-ai-studio
-cargo test          # Verifies SQLite FTS5, Vault zero-key-leak, and SSE streaming in < 1s
+cargo test          # Verifies SQLite FTS5, Vault key isolation, and SSE streaming in < 1s
 npm install
 forge dev
 ```
@@ -19,12 +19,12 @@ forge dev
 The generated app wires together:
 - **`Router::nest`** (`kb.*` and `chat.*` feature routers)
 - **`SqlitePlugin`** (WAL mode, declarative migrations, FTS5 full-text index with auto-sync triggers)
-- **`VaultPlugin` + `HttpPlugin` (`http.stream`)** (zero-key-leak cloud LLM streaming + local Ollama / `llama-server` loopback streaming with instant `AbortController` cancellation)
-- **Strict `[permissions]`** (denying `vault.get` from JS so API keys never enter the WebView heap)
+- **`VaultPlugin` + `HttpPlugin` (`http.stream`)** (cloud LLM streaming with API keys injected in Rust + local Ollama / `llama-server` loopback streaming with instant `AbortController` cancellation)
+- **Strict `[permissions]`** (denying `vault.get` so page JavaScript cannot read stored API keys; a key typed into the UI still passes through JavaScript once, on its way to `vault.set`)
 
 ---
 
-## 2. Zero-Key-Leak Streaming HTTP / SSE (`http.stream`)
+## 2. Streaming HTTP / SSE with Rust-Side Key Injection (`http.stream`)
 
 ### Manifest Configuration (`forge.toml`)
 
@@ -48,7 +48,7 @@ anthropic_api_key = ["https://api.anthropic.com"]
 [permissions]
 mode = "enforce"
 allow = ["http.stream", "vault.set", "vault.delete"]
-# Omit `vault.get` so secrets never enter JavaScript memory!
+# Omit `vault.get` so JavaScript cannot read stored secrets back.
 ```
 
 ### Frontend Streaming with Instant Cancellation (`forge-app-api/plugins`)
@@ -83,7 +83,7 @@ const summary = await handle.result;
 ```
 
 ### Security Invariants
-- Secrets interpolated via `vault_headers` **never touch the WebView JS heap** and are stripped automatically if an HTTP redirect changes origin.
+- Secrets interpolated via `vault_headers` are **resolved in Rust and never sent to page JavaScript** and are stripped automatically if an HTTP redirect changes origin.
 - Every `${vault:<key>}` reference must be bound in `[http.vault_key_origins]` (or listed in the broader `[http].allow_vault_keys`); other keys and destinations fail with `FORGE_PERMISSION_DENIED`.
 - `http.stream` has no total time limit. `timeout_ms` (default 30 seconds) limits connecting, waiting for response headers, and each gap without incoming data; raise it for models that stay silent for a long time before answering.
 - `[http].allow_localhost = true` permits plain HTTP **only** for loopback (`127.0.0.1`, `localhost`, `[::1]`) — external `http://` requests remain blocked.

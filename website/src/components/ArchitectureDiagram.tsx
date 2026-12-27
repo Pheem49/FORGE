@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PLUGINS } from "../data/forgeData";
 
 type HighlightMode = "both" | "webview" | "cef";
 
@@ -16,7 +17,7 @@ export function ArchitectureDiagram() {
             <h2 className="section-title">One Rust core. Two desktop runtimes.</h2>
             <p className="section-desc">
               Every IPC call passes through the same security gate, permission policy, and native
-              plugins—whether you ship with System WebView or embedded Chromium 156.
+              plugins—whether you ship with System WebView or embedded Chromium 158.
             </p>
           </div>
 
@@ -59,7 +60,7 @@ export function ArchitectureDiagram() {
             viewBox="0 0 1040 360"
             className="arch-svg"
             role="img"
-            aria-label="FORGE dual-runtime architecture diagram showing Web UI, IPC security gate, Rust ForgeKernel with 14 plugins, branching to System WebView (WRY) and Chromium 156 (CEF), and outputting native OS bundles"
+            aria-label={`FORGE dual-runtime architecture diagram showing Web UI, IPC security gate, Rust ForgeKernel with ${PLUGINS.length} plugins, branching to System WebView (WRY) and Chromium 158 (CEF), and outputting native OS bundles`}
           >
             <defs>
               <marker
@@ -193,7 +194,7 @@ export function ArchitectureDiagram() {
                 • JSON · RawBytes · Stream
               </text>
               <text x="18" y="184" fill="var(--accent-forge)" fontSize="11.5" fontFamily="var(--font-mono)">
-                187k ops/s · 61 GiB/s
+                0.25–0.79 ms per call
               </text>
             </g>
 
@@ -211,7 +212,7 @@ export function ArchitectureDiagram() {
                 ForgeKernel (Rust)
               </text>
               <text x="18" y="56" fill="var(--text-muted)" fontSize="11.5" fontFamily="var(--font-mono)">
-                forge-app v1.2 · zero-macro core + optional derive
+                forge-app v1.3
               </text>
               <rect x="18" y="74" width="150" height="28" rx="5" fill="var(--bg-code)" />
               <text x="28" y="92" fill="var(--text-primary)" fontSize="12" fontFamily="var(--font-mono)">
@@ -219,11 +220,11 @@ export function ArchitectureDiagram() {
               </text>
               <rect x="18" y="110" width="150" height="28" rx="5" fill="var(--bg-code)" />
               <text x="28" y="128" fill="var(--text-primary)" fontSize="12" fontFamily="var(--font-mono)">
-                14 Native Plugins
+                {PLUGINS.length} Native Plugins
               </text>
               <rect x="18" y="146" width="150" height="28" rx="5" fill="var(--bg-code)" />
               <text x="28" y="164" fill="var(--text-primary)" fontSize="12" fontFamily="var(--font-mono)">
-                App::headless() 0.68ms
+                App::headless()
               </text>
               <text x="18" y="202" fill="var(--text-secondary)" fontSize="11.5" fontFamily="var(--font-body)">
                 Same binary logic for both
@@ -271,7 +272,7 @@ export function ArchitectureDiagram() {
                 --runtime cef
               </text>
               <text x="18" y="56" fill="var(--text-primary)" fontSize="15" fontWeight="600" fontFamily="var(--font-display)">
-                Chromium 156 (CEF Views)
+                Chromium 158 (CEF Views)
               </text>
               <text x="18" y="80" fill="var(--text-secondary)" fontSize="12" fontFamily="var(--font-body)">
                 Identical Blink + V8 across 3 OSes
@@ -285,6 +286,33 @@ export function ArchitectureDiagram() {
             </g>
           </svg>
         </div>
+
+        <ol className="arch-steps" aria-label="FORGE dual-runtime architecture">
+          <li className="arch-step">
+            <h3>Web Frontend</h3>
+            <p>React, Vue 3, Svelte 5, or plain HTML calls <code>window.forge.invoke()</code></p>
+          </li>
+          <li className="arch-step">
+            <h3>IPC Security Gate</h3>
+            <p>Checks the origin, 256-bit token, and permissions in 0.25–0.79 ms per call</p>
+          </li>
+          <li className="arch-step" data-accent="forge">
+            <h3>ForgeKernel (Rust)</h3>
+            <p>Your async fn handlers and {PLUGINS.length} native plugins, the same for both runtimes</p>
+          </li>
+          <li className="arch-step arch-step-runtimes">
+            <div className="arch-runtime" data-accent="webview" data-dimmed={!webviewActive}>
+              <code>webview</code>
+              <h3>System WebView</h3>
+              <p>~2–6 MB, uses the OS engine</p>
+            </div>
+            <div className="arch-runtime" data-accent="forge" data-dimmed={!cefActive}>
+              <code>cef</code>
+              <h3>Chromium 158</h3>
+              <p>Bundled, same engine on every OS</p>
+            </div>
+          </li>
+        </ol>
       </div>
     </section>
   );

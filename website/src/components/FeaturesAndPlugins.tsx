@@ -30,6 +30,7 @@ const PLUGIN_CATEGORIES: Array<"All" | PluginItem["category"]> = [
 
 export function FeaturesAndPlugins({ onNavigate }: FeaturesAndPluginsProps) {
   const [selectedCategory, setSelectedCategory] = useState<"All" | PluginItem["category"]>("All");
+  const [showAllPlugins, setShowAllPlugins] = useState(false);
 
   const visiblePlugins =
     selectedCategory === "All"
@@ -77,7 +78,7 @@ export function FeaturesAndPlugins({ onNavigate }: FeaturesAndPluginsProps) {
       <section id="plugins" className="section section-bordered">
         <div className="container">
           <div className="section-header">
-            <h2 className="section-title">14 Native Desktop Plugins</h2>
+            <h2 className="section-title">{PLUGINS.length} Native Desktop Plugins</h2>
             <p className="section-desc">
               Enable what your app needs from <code>forge::plugins</code>. Every plugin goes through
               the same permission choke point and sandbox invariants on Linux, Windows, and macOS.
@@ -98,7 +99,11 @@ export function FeaturesAndPlugins({ onNavigate }: FeaturesAndPluginsProps) {
             ))}
           </div>
 
-          <div className="plugins-grid">
+          {/* Phones start with a short list; wider screens always show every plugin. */}
+          <div
+            className="plugins-grid"
+            data-collapsed={selectedCategory === "All" && !showAllPlugins}
+          >
             {visiblePlugins.map((plugin) => (
               <div key={plugin.module} className="plugin-card">
                 <div className="plugin-top">
@@ -109,6 +114,16 @@ export function FeaturesAndPlugins({ onNavigate }: FeaturesAndPluginsProps) {
               </div>
             ))}
           </div>
+
+          {selectedCategory === "All" && !showAllPlugins && (
+            <button
+              type="button"
+              className="btn-secondary plugins-more"
+              onClick={() => setShowAllPlugins(true)}
+            >
+              Show all {PLUGINS.length} plugins
+            </button>
+          )}
         </div>
       </section>
 
@@ -118,7 +133,7 @@ export function FeaturesAndPlugins({ onNavigate }: FeaturesAndPluginsProps) {
             <h2 className="section-title">How FORGE compares &amp; ships</h2>
             <p className="section-desc">
               Keep the small binary footprint of System WebView when you want it, or switch to
-              Chromium 156 when pixel-identical rendering matters—without rewriting your app.
+              Chromium 158 when pixel-identical rendering matters—without rewriting your app.
             </p>
           </div>
 
@@ -137,10 +152,10 @@ export function FeaturesAndPlugins({ onNavigate }: FeaturesAndPluginsProps) {
                 {COMPARISON_ROWS.map((row) => (
                   <tr key={row.dimension}>
                     <td>{row.dimension}</td>
-                    <td className="compare-highlight">{row.forgeWebview}</td>
-                    <td className="compare-highlight">{row.forgeCef}</td>
-                    <td>{row.tauri}</td>
-                    <td>{row.electron}</td>
+                    <td className="compare-highlight" data-label="FORGE (webview)">{row.forgeWebview}</td>
+                    <td className="compare-highlight" data-label="FORGE (cef)">{row.forgeCef}</td>
+                    <td data-label="Tauri v2">{row.tauri}</td>
+                    <td data-label="Electron">{row.electron}</td>
                   </tr>
                 ))}
               </tbody>

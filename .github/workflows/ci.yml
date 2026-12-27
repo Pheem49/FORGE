@@ -124,7 +124,7 @@ jobs:
             dbus-x11
       - name: Build forge-app-cli
         run: cargo build -p forge-app-cli
-      - name: Launch real Chromium 156 CEF window and verify IPC round-trip
+      - name: Launch real Chromium 158 CEF window and verify IPC round-trip
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: FORGE_SMOKE_TEST=1 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" ./target/debug/forge dev --manifest-path examples/hello-forge/forge.toml --runtime cef

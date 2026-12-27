@@ -56,7 +56,7 @@ const SVELTE_MAIN_TS: &str = include_str!("../templates/svelte/src-ui/main.ts");
 const SVELTE_APP_SVELTE: &str = include_str!("../templates/svelte/src-ui/App.svelte");
 const SVELTE_STYLE_CSS: &str = include_str!("../templates/svelte/src-ui/style.css");
 
-// Local-First AI Workbench (SQLite FTS5 + Zero-Key-Leak SSE + React + TS) starter template
+// Local-First AI Workbench (SQLite FTS5 + Vault + SSE + React + TS) starter template
 const AI_LOCAL_FORGE_TOML: &str = include_str!("../templates/ai-local/forge.toml.tmpl");
 const AI_LOCAL_CARGO_TOML: &str = include_str!("../templates/ai-local/Cargo.toml.tmpl");
 const AI_LOCAL_GITIGNORE: &str = include_str!("../templates/ai-local/gitignore.tmpl");

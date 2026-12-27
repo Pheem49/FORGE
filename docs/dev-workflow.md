@@ -50,7 +50,7 @@ ignore_paths = ["generated"]
 # Default: starts Vite once, watches Rust sources, and relaunches on save
 forge dev
 
-# Switch to Chromium 156 (CEF) and forward custom flags to the binary
+# Switch to Chromium 158 (CEF) and forward custom flags to the binary
 forge dev --runtime cef -- --verbose --profile demo
 
 # Use an already-running frontend dev server without Rust auto-rebuild

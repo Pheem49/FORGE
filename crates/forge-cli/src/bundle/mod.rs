@@ -246,7 +246,7 @@ where
     try_strip_binary(runner, &staged_bin);
 
     if let Some(cef_dir) = &maybe_cef_dir {
-        stage_cef_runtime_files(cef_dir, &app_bundle_dir)?;
+        stage_cef_runtime_files(runner, cef_dir, &app_bundle_dir)?;
         try_patch_linux_rpath_origin(runner, &staged_bin);
     }
 
@@ -627,7 +627,11 @@ fn append_dir_recursively<W: std::io::Write>(
     Ok(())
 }
 
-fn stage_cef_runtime_files(cef_dir: &Path, app_bundle_dir: &Path) -> Result<()> {
+fn stage_cef_runtime_files<R: ProcessRunner>(
+    runner: &R,
+    cef_dir: &Path,
+    app_bundle_dir: &Path,
+) -> Result<()> {
     let entries = fs::read_dir(cef_dir).map_err(|e| CliError::Io {
         path: cef_dir.to_path_buf(),
         message: format!("failed to read CEF directory: {e}"),
@@ -658,6 +662,9 @@ fn stage_cef_runtime_files(cef_dir: &Path, app_bundle_dir: &Path) -> Result<()> 
 
         if should_copy && path.is_file() {
             let dst = app_bundle_dir.join(name);
+            if name.contains(".so") && try_stage_stripped_library(runner, &path, &dst) {
+                continue;
+            }
             fs::copy(&path, &dst).map_err(|e| CliError::Io {
                 path: dst,
                 message: format!("failed to copy CEF runtime file '{name}': {e}"),
@@ -665,6 +672,40 @@ fn stage_cef_runtime_files(cef_dir: &Path, app_bundle_dir: &Path) -> Result<()> 
         }
     }
     Ok(())
+}
+
+/// Writes a copy of a Linux shared library without its debug info, leaving the shared CEF cache
+/// untouched. The upstream `libcef.so` carries over 1 GB of it. Returns `false` when the caller
+/// should copy the original instead.
+fn try_stage_stripped_library<R: ProcessRunner>(runner: &R, src: &Path, dst: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let stripped = runner.has_tool("strip")
+            && runner
+                .run(&CommandSpec {
+                    program: "strip".to_string(),
+                    args: vec![
+                        "-o".to_string(),
+                        dst.to_string_lossy().into_owned(),
+                        src.to_string_lossy().into_owned(),
+                    ],
+                    current_dir: dst.parent().map_or_else(|| ".".into(), Path::to_path_buf),
+                    env: BTreeMap::new(),
+                })
+                .is_ok_and(|code| code == 0)
+            && dst.is_file();
+        if !stripped && src.file_name().is_some_and(|n| n == "libcef.so") {
+            eprintln!(
+                "warning: could not strip debug info from libcef.so; the bundle will be over 1 GB larger (install binutils)"
+            );
+        }
+        stripped
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (runner, src, dst);
+        false
+    }
 }
 
 fn try_strip_binary<R: ProcessRunner>(runner: &R, bin_path: &Path) {

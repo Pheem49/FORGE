@@ -103,7 +103,7 @@ export const RELEASE_NOTES_DOC: DocPage = {
   category: "Distribution",
   order: 100,
   content: releaseNotesRaw,
-  excerpt: "Version history from v0.1.0 MVP through v1.2.0.",
+  excerpt: "Version history from v0.1.0 MVP through v1.3.0.",
 };
 
 export const DOC_CATEGORIES = [
@@ -124,11 +124,20 @@ export function searchDocs(query: string): DocPage[] {
   const pool = [...ALL_DOCS, RELEASE_NOTES_DOC];
   if (!q) return pool.slice(0, 8);
   return pool
-    .filter(
-      (doc) =>
-        doc.title.toLowerCase().includes(q) ||
-        doc.category.toLowerCase().includes(q) ||
-        doc.content.toLowerCase().includes(q)
-    )
-    .slice(0, 10);
+    .map((doc) => ({ doc, score: searchScore(doc, q) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10)
+    .map(({ doc }) => doc);
+}
+
+/** Ranks title matches first, then category, then how often the text mentions the query. */
+function searchScore(doc: DocPage, q: string): number {
+  const title = doc.title.toLowerCase();
+  const mentions = doc.content.toLowerCase().split(q).length - 1;
+  return (
+    (title.startsWith(q) ? 2000 : title.includes(q) || doc.slug.includes(q) ? 1000 : 0) +
+    (doc.category.toLowerCase().includes(q) ? 100 : 0) +
+    Math.min(mentions, 99)
+  );
 }

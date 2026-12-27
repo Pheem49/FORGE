@@ -53,7 +53,7 @@ default = "webview" # "webview" | "cef"
 
 [runtime.cef]
 sandbox = "auto" # "auto" (default) | "enforce" | "disabled"
-# version = "156.7.0+156.0.31"
+# version = "158.1.1+158.0.7"
 
 [dev]
 url = "http://127.0.0.1:5173"

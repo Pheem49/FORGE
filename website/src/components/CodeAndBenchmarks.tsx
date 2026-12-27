@@ -32,7 +32,7 @@ export function CodeAndBenchmarks({ onNavigate }: CodeAndBenchmarksProps) {
     <section id="benchmarks" className="section section-bordered">
       <div className="container">
         <div className="section-header">
-          <h2 className="section-title">Zero proc-macros. Measured kernel speed.</h2>
+          <h2 className="section-title">Zero proc-macros. Measured in a real window.</h2>
           <p className="section-desc">
             Register plain Rust <code>async fn</code> handlers, declare strict permissions in{" "}
             <code>forge.toml</code>, and ship typed IPC verified against the full production
@@ -78,11 +78,12 @@ export function CodeAndBenchmarks({ onNavigate }: CodeAndBenchmarksProps) {
 
           <div className="bench-panel">
             <h3 style={{ fontSize: "1.1rem", marginBottom: 4 }}>
-              Core Kernel Benchmarks (Linux x86_64)
+              IPC Through a Real Window (Linux x86_64)
             </h3>
             <p style={{ fontSize: "0.86rem", color: "var(--text-secondary)" }}>
-              Measured in release mode with POST, Sec-Fetch-Site, 256-bit X-Forge-Token,
-              PermissionPolicy, and panic containment enabled.
+              Page JavaScript to Rust and back, release build, median of 5 launches on one
+              laptop with WebKitGTK and Chromium 158. Tauri and Electron have not been
+              measured.
             </p>
 
             <div className="bench-list">

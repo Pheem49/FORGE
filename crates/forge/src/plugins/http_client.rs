@@ -456,7 +456,7 @@ struct HttpPluginState {
 
 /// Allow-listed Rust HTTP client plugin (`http.request`, `http.request_bytes`, `http.stream`)
 /// bypassing WebView CORS while enforcing `[http].allow_origins`, `[http].allow_localhost`,
-/// HTTPS-by-default, redirect SSRF checks, response caps, and zero-key-leak `${vault:<key>}`
+/// HTTPS-by-default, redirect SSRF checks, response caps, and Rust-side `${vault:<key>}`
 /// secret header injection.
 #[derive(Default)]
 pub struct HttpPlugin {

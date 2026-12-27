@@ -1,0 +1,18 @@
+[app]
+name = "ipc-bench"
+version = "1.0.0"
+description = "Measures FORGE IPC through a real window"
+identifier = "dev.forge.ipcbench"
+assets = "ui"
+
+[window]
+title = "FORGE IPC benchmark"
+width = 640
+height = 400
+
+[runtime]
+default = "webview"
+
+[permissions]
+mode = "enforce"
+allow = ["bench.*", "window.destroy"]

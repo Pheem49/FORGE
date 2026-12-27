@@ -38,7 +38,7 @@ anthropic_api_key = ["https://api.anthropic.com"]
 
 [permissions]
 mode = "enforce"
-# Audited least-privilege presets (`local-ai` automatically denies `vault.get` for zero-key-leak isolation).
+# Audited least-privilege presets (`local-ai` automatically denies `vault.get`, so page JavaScript cannot read stored keys).
 presets = ["desktop-core", "local-ai"]
 allow = [
   "kb.*",

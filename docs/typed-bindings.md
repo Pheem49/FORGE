@@ -33,7 +33,7 @@ Enable the optional `derive` feature on `forge-app` (already enabled by default 
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "1.2", features = ["derive", "plugins", "desktop-ui"] }
+forge = { package = "forge-app", version = "1.3", features = ["derive", "plugins", "desktop-ui"] }
 ```
 
 Annotate your `serde` types directly with `#[derive(TsSchema)]`—no duplicated field definitions required:

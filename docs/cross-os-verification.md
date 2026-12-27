@@ -62,8 +62,8 @@ forge doctor
 | CI Job | Runner | Runtime | Verification |
 | :--- | :--- | :--- | :--- |
 | `smoke-linux` | `ubuntu-24.04` (`xvfb-run`) | `webview` (WebKitGTK) | `forge dev` + packaged release tarball binary (`Range 206` + stream + IPC) |
-| `smoke-linux-cef` | `ubuntu-24.04` (`xvfb-run` + CEF cache) | `cef` (Chromium 156) | Real Chromium Views window (`Range 206` + stream + IPC) |
+| `smoke-linux-cef` | `ubuntu-24.04` (`xvfb-run` + CEF cache) | `cef` (Chromium 158) | Real Chromium Views window (`Range 206` + stream + IPC) |
 | `smoke-windows-webview` | `windows-latest` | `webview` (WebView2) | Real WebView2 window (`Range 206` + stream + IPC) |
-| `smoke-windows-cef` | `windows-latest` (CEF cache) | `cef` (Chromium 156) | Real Windows Chromium CEF window (`Range 206` + stream + IPC) |
+| `smoke-windows-cef` | `windows-latest` (CEF cache) | `cef` (Chromium 158) | Real Windows Chromium CEF window (`Range 206` + stream + IPC) |
 | `smoke-macos-webview` | `macos-latest` | `webview` (WKWebView) | Real WKWebView window (`Range 206` + stream + IPC) |
-| `smoke-macos-cef` | `macos-latest` (CEF cache) | `cef` (Chromium 156) | Staged dev `.app` + packaged release `.app` (without `CEF_PATH`) |
+| `smoke-macos-cef` | `macos-latest` (CEF cache) | `cef` (Chromium 158) | Staged dev `.app` + packaged release `.app` (without `CEF_PATH`) |

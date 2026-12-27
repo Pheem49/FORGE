@@ -40,6 +40,14 @@ export function App() {
     localStorage.setItem("forge-theme", theme);
   }, [theme]);
 
+  // Shared links such as `#/benchmarks` must reach their section on first load too.
+  useEffect(() => {
+    const initial = parseHash(window.location.hash);
+    if (initial.kind === "home" && initial.section) {
+      document.getElementById(initial.section)?.scrollIntoView({ behavior: "instant" });
+    }
+  }, []);
+
   useEffect(() => {
     const onHashChange = () => {
       const next = parseHash(window.location.hash);

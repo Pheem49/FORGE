@@ -21,7 +21,7 @@ FORGE follows **Deep Module** design principles (`codebase-design`): hiding dual
      - `WindowRegistry` coordinates multi-window state, `CloseDisposition`, `Theme`, `DisplayInfo`, `StreamRegistry`, `HostCommand`s, `HostEvent`s, native `forge.*` menu/tray/context-menu/shortcut actions, `SingleInstanceGuard` hooks, and `WindowStateStore` geometry persistence.
      - `desktop_ui.rs` — Shared `tray-icon` & `muda` (menu bar + context menu) builders plus `LinuxGtkTrayThread` for `CefHost`.
      - `WebViewHost` (`tao` + `wry` + `muda` + `global-hotkey`).
-     - `CefHost` (`cef-rs` Chromium 156 **Views API**: top-level windows, menu bar & popup context menus, `ForgeDragHandler`, Wayland/X11 Ozone hints, `LinuxGtkTrayThread`, UI-thread `GlobalHotKeyManager`).
+     - `CefHost` (`cef-rs` Chromium 158 **Views API**: top-level windows, menu bar & popup context menus, `ForgeDragHandler`, Wayland/X11 Ozone hints, `LinuxGtkTrayThread`, UI-thread `GlobalHotKeyManager`).
 
 2. **`crates/forge-cli` (Cargo package: `forge-app-cli`, binary: `forge`)**
    - `forge new` — Scaffolds `vanilla`, `react`, `vue`, or `svelte` projects (`spa_fallback = true` on SPA templates) with `--runtime webview|cef|hybrid` and optional `--ci` 3-OS release workflow generation.
@@ -35,6 +35,7 @@ FORGE follows **Deep Module** design principles (`codebase-design`): hiding dual
 3. **Reference Showcase Apps (`examples/`)**
    - `examples/hello-forge/` — Diagnostic workbench verified in 3-OS live smoke CI.
    - `examples/forge-studio/` — Full-featured Local Notes & Streaming Assistant reference application.
+   - `examples/ipc-bench/` — Measures IPC from page JavaScript to Rust through a real window on either runtime (see [Benchmarks](benchmarks.md)).
 
 ---
 

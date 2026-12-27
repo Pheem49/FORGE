@@ -375,6 +375,25 @@ impl RuntimeHost for WebViewHost {
     }
 }
 
+/// Holds a value whose destructor must not run on a Tokio worker thread.
+///
+/// wry's responder owns the engine's request object (`WebKitURISchemeRequest` on Linux), which may
+/// only be released on the main thread. Answering a request hands it back to the main thread, but
+/// Tokio drops unfinished commands on its own workers at shutdown, risking memory corruption.
+/// Dropping this wrapper without calling [`Self::into_inner`] therefore leaks the value; that only
+/// happens for requests abandoned while the process is exiting.
+struct MainThreadOnly<T>(std::mem::ManuallyDrop<T>);
+
+impl<T> MainThreadOnly<T> {
+    fn new(value: T) -> Self {
+        Self(std::mem::ManuallyDrop::new(value))
+    }
+
+    fn into_inner(self) -> T {
+        std::mem::ManuallyDrop::into_inner(self.0)
+    }
+}
+
 fn entry_url(path: &str) -> String {
     let clean = path.trim_start_matches('/');
     let rel = if clean.is_empty() {
@@ -497,6 +516,7 @@ fn spawn_window(
                     headers: parts.headers,
                     body,
                 };
+                let responder = MainThreadOnly::new(responder);
                 kernel_for_proto.dispatch_async(proto_req, move |proto_res| {
                     let mut res_builder = http::Response::builder().status(proto_res.status);
                     if let Some(headers_mut) = res_builder.headers_mut() {
@@ -505,7 +525,7 @@ fn spawn_window(
                     let http_res = res_builder
                         .body(proto_res.body)
                         .unwrap_or_else(|_| http::Response::new(Vec::new()));
-                    responder.respond(http_res);
+                    responder.into_inner().respond(http_res);
                 });
             },
         );
@@ -694,5 +714,32 @@ fn show_native_context_menu(
         unsafe {
             let _ = menu.show_context_menu_for_nsview(window.ns_view().cast_const(), pos);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MainThreadOnly;
+    use std::sync::Arc;
+
+    #[test]
+    fn abandoned_responder_is_not_released_when_its_task_is_dropped() {
+        let request = Arc::new(());
+
+        let abandoned = MainThreadOnly::new(Arc::clone(&request));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.spawn(async move {
+            std::future::pending::<()>().await;
+            drop(abandoned.into_inner());
+        });
+        drop(rt);
+        assert_eq!(Arc::strong_count(&request), 2, "must not be released");
+
+        drop(MainThreadOnly::new(Arc::clone(&request)).into_inner());
+        assert_eq!(
+            Arc::strong_count(&request),
+            2,
+            "answered: released normally"
+        );
     }
 }

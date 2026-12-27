@@ -1313,7 +1313,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "forge-app"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "forge-app-cli"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -1375,7 +1375,7 @@ dependencies = [
 
 [[package]]
 name = "forge-app-derive"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "forge-studio"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "forge-app",
  "serde",
@@ -1831,7 +1831,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hello-forge"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "forge-app",
  "serde",
@@ -2075,6 +2075,15 @@ checksum = "879f10e63c20629ecabbb64a8010319738c66a5cd0c29b02d63d272b03751d01"
 dependencies = [
  "block-padding",
  "generic-array",
+]
+
+[[package]]
+name = "ipc-bench"
+version = "1.3.0"
+dependencies = [
+ "forge-app",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
