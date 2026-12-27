@@ -174,7 +174,7 @@ If you prefer wiring FORGE manually without `forge new`, add `forge-app` to your
 
 ```toml
 [dependencies]
-forge = { package = "forge-app", version = "1.0", features = ["plugins", "desktop-ui"] }
+forge = { package = "forge-app", version = "1.3", features = ["plugins", "desktop-ui"] }
 ```
 
 ---
