@@ -115,9 +115,9 @@ export const RUNTIME_PROFILES: Record<"webview" | "cef", RuntimeProfile> = {
   },
   cef: {
     id: "cef",
-    label: "Chromium 156 (CEF)",
+    label: "Chromium 158 (CEF)",
     flag: "--runtime cef",
-    engine: "Embedded Chromium 156 (CEF Views API)",
+    engine: "Embedded Chromium 158 (CEF Views API)",
     rendering: "Identical Blink + V8 on Linux, Windows & macOS",
     bundleSize: "Self-contained Chromium bundle / AppImage",
     idealFor: "Pixel-identical rendering, modern WebGPU/WebCodecs, zero OS WebView quirks.",
@@ -197,30 +197,31 @@ stream.onChunk((line) => console.log(line));`,
   },
 ];
 
+// Real-window results from docs/benchmarks.md; bars are relative to the faster runtime.
 export const BENCHMARKS: BenchmarkMetric[] = [
   {
-    label: "Headless App Boot",
-    value: "0.68 ms",
-    detail: "677 µs avg across 100 full kernel, permission & registry boots",
-    barPercent: 98,
+    label: "JSON calls · WebView",
+    value: "11,494 calls/s",
+    detail: "50 in flight · 0.25 ms per call one at a time (p50)",
+    barPercent: 100,
   },
   {
-    label: "JSON IPC Round-Trip",
-    value: "187,479 ops/s",
-    detail: "p50 = 3.4 µs · p95 = 4.3 µs · p99 = 6.3 µs with full security gate",
-    barPercent: 92,
+    label: "JSON calls · CEF",
+    value: "1,641 calls/s",
+    detail: "50 in flight · 0.79 ms per call one at a time (p50)",
+    barPercent: 14,
   },
   {
-    label: "Raw Binary IPC",
-    value: "61,034 MiB/s",
-    detail: "100 × 1 MiB bidirectional RawBytes, zero Base64/JSON overhead",
-    barPercent: 96,
+    label: "Streaming · WebView",
+    value: "30,488 chunks/s",
+    detail: "10,000 ordered Channel<T> chunks · 1 MiB binary round trip in 9.8 ms",
+    barPercent: 100,
   },
   {
-    label: "Streaming IPC",
-    value: "469,547 chunks/s",
-    detail: "1,000 ordered Channel<T> chunks + terminal frame in 2.13 ms",
-    barPercent: 94,
+    label: "Streaming · CEF",
+    value: "17,816 chunks/s",
+    detail: "10,000 ordered Channel<T> chunks · 1 MiB binary round trip in 8.7 ms",
+    barPercent: 58,
   },
 ];
 
@@ -228,7 +229,7 @@ export const PILLARS = [
   {
     title: "Dual Desktop Runtimes",
     description:
-      "Switch between OS System WebView (WRY) and embedded Chromium 156 (CEF Views API) via a single CLI flag with zero code changes.",
+      "Switch between OS System WebView (WRY) and embedded Chromium 158 (CEF Views API) via a single CLI flag with zero code changes.",
     docSlug: "cef",
   },
   {
@@ -246,7 +247,7 @@ export const PILLARS = [
   {
     title: "Sub-ms Headless & 3-OS Smoke Testing",
     description:
-      "Test 95%+ of your app in 0.68 ms per boot with App::headless(), and verify real native windows across Linux, Windows, and macOS CI.",
+      "Test Rust commands, permissions, and events without a window in 0.68 ms per boot with App::headless(), and verify real native windows across Linux, Windows, and macOS CI.",
     docSlug: "testing",
   },
   {
@@ -263,7 +264,38 @@ export const PILLARS = [
   },
 ];
 
+// The first six are what phones show before "Show all".
 export const PLUGINS: PluginItem[] = [
+  {
+    name: "SQLite",
+    module: "SqlitePlugin",
+    category: "Storage",
+    description: "Sandboxed local database with migrations, full-text search, and vector search.",
+  },
+  {
+    name: "OS Keychain Vault",
+    module: "VaultPlugin",
+    category: "Storage",
+    description: "Store secrets securely in macOS Keychain, Windows Credential Manager, or Secret Service.",
+  },
+  {
+    name: "HTTP Client",
+    module: "HttpPlugin",
+    category: "Network & Shell",
+    description: "Allow-listed, CORS-free HTTP requests with SSRF redirect protection.",
+  },
+  {
+    name: "Managed Sidecars",
+    module: "SidecarPlugin",
+    category: "Network & Shell",
+    description: "Run local servers such as llama-server or Ollama with health checks and clean shutdown.",
+  },
+  {
+    name: "Auto-Updater",
+    module: "UpdaterPlugin",
+    category: "Distribution",
+    description: "Ed25519 signature-verified OTA updates using latest.json manifests.",
+  },
   {
     name: "Dialog",
     module: "DialogPlugin",
@@ -319,34 +351,16 @@ export const PLUGINS: PluginItem[] = [
     description: "Atomic JSON key-value persistence with zero extra dependencies.",
   },
   {
-    name: "OS Keychain Vault",
-    module: "VaultPlugin",
-    category: "Storage",
-    description: "Store secrets securely in macOS Keychain, Windows Credential Manager, or Secret Service.",
-  },
-  {
     name: "Rolling Logger",
     module: "LogPlugin",
     category: "Storage",
     description: "Structured rolling file logs and crash report capture.",
   },
   {
-    name: "HTTP Client",
-    module: "HttpPlugin",
-    category: "Network & Shell",
-    description: "Allow-listed, CORS-free HTTP requests with SSRF redirect protection.",
-  },
-  {
-    name: "Sidecar Shell",
+    name: "Shell Commands",
     module: "ShellPlugin",
     category: "Network & Shell",
-    description: "Allow-listed sidecar execution with execute, spawn, and live stdout/stderr streaming.",
-  },
-  {
-    name: "Auto-Updater",
-    module: "UpdaterPlugin",
-    category: "Distribution",
-    description: "Ed25519 signature-verified OTA updates using latest.json manifests.",
+    description: "Allow-listed subprocess execution with execute, spawn, and live stdout/stderr streaming.",
   },
 ];
 
@@ -354,7 +368,7 @@ export const COMPARISON_ROWS = [
   {
     dimension: "Rendering Engine",
     forgeWebview: "OS WebView (WRY)",
-    forgeCef: "Chromium 156 (CEF Views)",
+    forgeCef: "Chromium 158 (CEF Views)",
     tauri: "OS WebView",
     electron: "Embedded Chromium",
   },

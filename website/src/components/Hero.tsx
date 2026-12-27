@@ -30,7 +30,7 @@ export function Hero({ onNavigate }: HeroProps) {
           <p className="hero-subtitle">
             FORGE is a Rust-first desktop application platform. Build native apps with Rust and
             Vanilla JS, React, Vue 3, or Svelte 5—then switch between OS System WebView (WRY) and
-            embedded Chromium 156 (CEF) without changing a single line of application code.
+            embedded Chromium 158 (CEF) without changing a single line of application code.
           </p>
 
           <div className="hero-actions">

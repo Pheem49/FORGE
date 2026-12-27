@@ -105,17 +105,6 @@ kbd {
   letter-spacing: -0.02em;
 }
 
-.brand-version {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  padding: 2px 7px;
-  border-radius: 999px;
-}
-
 .nav-links {
   display: flex;
   align-items: center;
@@ -426,6 +415,8 @@ kbd {
 /* Section Layout */
 .section {
   padding: 72px 0;
+  /* Keeps the heading clear of the sticky navbar when a link scrolls here. */
+  scroll-margin-top: 28px;
 }
 
 .section-bordered {
@@ -598,6 +589,74 @@ kbd {
   width: 100%;
   min-width: 780px;
   height: auto;
+}
+
+/* Vertical version of the diagram for screens too narrow for the SVG. */
+.arch-steps {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.arch-step:not(.arch-step-runtimes),
+.arch-runtime {
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.arch-step + .arch-step {
+  position: relative;
+  margin-top: 26px;
+}
+
+.arch-step + .arch-step::before {
+  content: "↓";
+  position: absolute;
+  top: -25px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.arch-steps h3 {
+  font-size: 1rem;
+}
+
+.arch-steps p {
+  margin-top: 4px;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.arch-steps [data-accent="forge"] {
+  border-color: var(--accent-forge);
+}
+
+.arch-steps [data-accent="webview"] {
+  border-color: var(--accent-webview);
+}
+
+.arch-step-runtimes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.arch-runtime > code {
+  font-size: 0.8rem;
+  color: var(--accent-forge);
+}
+
+.arch-runtime[data-accent="webview"] > code {
+  color: var(--accent-webview);
+}
+
+.arch-runtime[data-dimmed="true"] {
+  opacity: 0.4;
 }
 
 .split-grid {
@@ -877,6 +936,10 @@ kbd {
   color: var(--text-secondary);
 }
 
+.plugins-more {
+  display: none;
+}
+
 /* Comparison Table & Bundles */
 .table-wrap {
   overflow-x: auto;
@@ -965,7 +1028,7 @@ kbd {
   display: grid;
   grid-template-columns: 268px minmax(0, 1fr);
   gap: 40px;
-  padding: 36px 0 72px;
+  padding: 36px 24px 72px;
   align-items: start;
 }
 
@@ -1083,6 +1146,11 @@ kbd {
   border-radius: 4px;
   background: var(--bg-elevated);
   color: var(--text-primary);
+}
+
+/* Long paths and commands wrap on phones; tables and code blocks scroll on their own. */
+.prose :is(p, li, h1, h2, h3, h4) {
+  overflow-wrap: anywhere;
 }
 
 .prose pre {
@@ -1440,7 +1508,7 @@ kbd {
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 880px) {
   .nav-links,
   .search-trigger {
     display: none;
@@ -1450,6 +1518,16 @@ kbd {
     display: inline-flex;
   }
 
+  .arch-diagram-card {
+    display: none;
+  }
+
+  .arch-steps {
+    display: block;
+  }
+}
+
+@media (max-width: 680px) {
   .pillars-grid,
   .plugins-grid,
   .bundle-grid {
@@ -1462,6 +1540,132 @@ kbd {
 
   .docs-pager {
     flex-direction: column;
+  }
+
+  .section {
+    padding: 48px 0;
+    scroll-margin-top: 48px;
+  }
+
+  .hero-actions > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 14px;
+  }
+
+  /* Comfortable touch targets */
+  .runtime-toggle-btn,
+  .filter-pill,
+  .copy-btn,
+  .pillar-link,
+  .footer-links a,
+  .footer-link-btn {
+    min-height: 40px;
+  }
+
+  .footer-links a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .mobile-nav .nav-link {
+    min-height: 44px;
+    text-align: left;
+  }
+
+  .pillars-grid {
+    gap: 12px;
+  }
+
+  .pillar-card {
+    gap: 4px;
+    padding: 16px 18px 8px;
+  }
+
+  .pillar-icon {
+    float: left;
+    width: 30px;
+    height: 30px;
+    margin: 0 12px 6px 0;
+  }
+
+  .pillar-title {
+    min-height: 30px;
+    display: flex;
+    align-items: center;
+  }
+
+  .pillar-desc {
+    clear: left;
+  }
+
+  .plugins-grid {
+    gap: 10px;
+  }
+
+  .plugin-card {
+    padding: 14px 16px;
+  }
+
+  .plugins-grid[data-collapsed="true"] .plugin-card:nth-child(n + 7) {
+    display: none;
+  }
+
+  .bundle-grid {
+    margin-top: 18px;
+    gap: 10px;
+  }
+
+  .bundle-card {
+    padding: 14px 16px;
+  }
+
+  .plugins-more {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    margin-top: 14px;
+  }
+
+  /* Each comparison row becomes a block: the topic, then a 2×2 grid of labelled answers. */
+  .compare-table,
+  .compare-table tbody {
+    display: block;
+  }
+
+  .compare-table thead {
+    display: none;
+  }
+
+  .compare-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .compare-table tr:last-child {
+    border-bottom: none;
+  }
+
+  .compare-table td {
+    padding: 0;
+    border-bottom: none;
+  }
+
+  .compare-table td:first-child {
+    grid-column: 1 / -1;
+    font-family: var(--font-display);
+    font-weight: 600;
+  }
+
+  .compare-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--text-muted);
   }
 }
 

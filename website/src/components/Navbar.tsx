@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Github, Menu, Moon, Search, Sun, X } from "lucide-react";
-import { FORGE_VERSION, GITHUB_URL } from "../data/forgeData";
+import { GITHUB_URL } from "../data/forgeData";
 
 interface NavbarProps {
   activeRoute: "home" | "docs" | "releases";
@@ -42,7 +42,6 @@ export function Navbar({
           <button type="button" className="brand-btn" onClick={() => go("#/")}>
             <ForgeMark size={28} />
             <span>FORGE</span>
-            <span className="brand-version">v{FORGE_VERSION}</span>
           </button>
 
           <nav className="nav-links" aria-label="Primary navigation">
@@ -144,7 +143,7 @@ export function Navbar({
             onOpenSearch();
           }}
         >
-          Search docs (Ctrl K)
+          Search docs
         </button>
       </div>
     </header>
