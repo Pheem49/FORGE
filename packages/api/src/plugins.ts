@@ -57,7 +57,7 @@ export interface HttpRequestOptions {
   headers?: Record<string, string>;
   /**
    * Optional headers containing `${vault:<key>}` placeholders resolved strictly inside Rust
-   * from `VaultPlugin` (governed by `[http].allow_vault_keys`). Secrets never touch JS.
+   * from `VaultPlugin` (governed by `[http.vault_key_origins]`). Secrets never touch JS.
    */
   vault_headers?: Record<string, string>;
   body?: string;

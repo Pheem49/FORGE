@@ -4,6 +4,12 @@ Notable milestones for **FORGE** (*Write once. Choose your runtime. Ship anywher
 
 ---
 
+## Unreleased
+- **Vault keys bound to origins:** Added `[http.vault_key_origins]`; the `ai-local` template now uses it. **Behavior change:** keys listed only in `[http].allow_vault_keys` are no longer sent to loopback servers through `allow_localhost`; bind the key to the loopback origin if you need this.
+- **`http.stream`:** Streams are no longer cut off after `timeout_ms` (30 seconds by default) while data is still arriving; the timeout now applies to connecting, response headers, and each gap without data.
+- **Updater:** Large downloads no longer fail after 60 seconds (only stalled transfers time out), and macOS `.app` updates are swapped in whole instead of being extracted over the installed app.
+- **CI:** Fixed the weekly Chromium/CEF update check, which could not push its bump branch.
+
 ## v1.2.0 — CEF Hardening, Per-OS Hybrid Runtime, AI-Native Testing & Local-First AI Engine (2026-12-10)
 - **Full CEF Header Parity & Live Smoke Verification:**
   - Fixed `CefHost` request header extraction to forward all headers via `cef::Request::header_map` (with `header_by_name` fallbacks), guaranteeing parity with `WebViewHost` for `X-Forge-Stream-Id` (`Channel<T>` streaming IPC), HTTP `Range` (`206` / `416` media seeking), `X-Forge-Meta`, and custom headers.

@@ -39,12 +39,11 @@ allow_origins = [
   "https://api.anthropic.com",
 ]
 
-# Explicit allow-list of OS Keychain entries permitted inside `vault_headers` (${vault:<key>}).
-# Empty by default so compromised frontend code cannot exfiltrate unrelated secrets.
-allow_vault_keys = [
-  "openai_api_key",
-  "anthropic_api_key",
-]
+# Binds each OS Keychain entry usable in `vault_headers` (${vault:<key>}) to its own provider,
+# so compromised frontend code cannot send a key to another origin or a local port.
+[http.vault_key_origins]
+openai_api_key = ["https://api.openai.com"]
+anthropic_api_key = ["https://api.anthropic.com"]
 
 [permissions]
 mode = "enforce"
@@ -85,7 +84,8 @@ const summary = await handle.result;
 
 ### Security Invariants
 - Secrets interpolated via `vault_headers` **never touch the WebView JS heap** and are stripped automatically if an HTTP redirect changes origin.
-- Every `${vault:<key>}` reference must appear in `[http].allow_vault_keys`; unauthorized keys fail with `FORGE_PERMISSION_DENIED`.
+- Every `${vault:<key>}` reference must be bound in `[http.vault_key_origins]` (or listed in the broader `[http].allow_vault_keys`); other keys and destinations fail with `FORGE_PERMISSION_DENIED`.
+- `http.stream` has no total time limit. `timeout_ms` (default 30 seconds) limits connecting, waiting for response headers, and each gap without incoming data; raise it for models that stay silent for a long time before answering.
 - `[http].allow_localhost = true` permits plain HTTP **only** for loopback (`127.0.0.1`, `localhost`, `[::1]`) — external `http://` requests remain blocked.
 
 ---

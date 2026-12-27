@@ -33,6 +33,7 @@ FORGE is designed around **defense in depth** with secure defaults: untrusted or
 6. **Outbound HTTP SSRF Protection (`HttpPlugin`):**
    - `[http].allow_origins` is empty (deny-all) and `allow_http = false` (HTTPS-only) by default.
    - Blocks non-HTTP(S) schemes and `user@host` credentials, and re-validates every `3xx` redirect target against `allow_origins`.
+   - `[http.vault_key_origins]` binds each injected vault secret to specific origins. Keys listed only in `allow_vault_keys` can reach every `allow_origins` entry, but never loopback via `allow_localhost`.
 7. **Cryptographically Verified Auto-Updates (`UpdaterPlugin`):**
    - Enforces HTTPS, monotonic SemVer comparison (anti-downgrade), SHA-256 integrity, and metadata-bound Ed25519 signatures (`v1\n<version>\n<platform>\n<url>\n<sha256>`).
 8. **FFI Panic Containment:**

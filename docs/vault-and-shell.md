@@ -105,5 +105,5 @@ console.log(out.code, out.stdout);
 
 ## 5. Related v1.2 Capabilities (Local-First & AI Apps)
 
-- **Zero-Key-Leak HTTP / SSE Secret Injection:** Combine `VaultPlugin` with `HttpPlugin`'s `vault_headers` (`${vault:<key>}`) and `[http].allow_vault_keys` so API keys are injected strictly inside Rust and never touch the WebView JS heap (see [Local-First & AI Apps](local-ai-apps.md) and [Store, Autostart & HTTP](store-autostart-http.md)).
+- **Zero-Key-Leak HTTP / SSE Secret Injection:** Combine `VaultPlugin` with `HttpPlugin`'s `vault_headers` (`${vault:<key>}`) and `[http.vault_key_origins]` so API keys are injected strictly inside Rust and never touch the WebView JS heap (see [Local-First & AI Apps](local-ai-apps.md) and [Store, Autostart & HTTP](store-autostart-http.md)).
 - **Managed Background Daemons (`SidecarPlugin`):** For long-running local servers (`llama-server`, `whisper-server`, `ollama`, Python/MCP workers) requiring ephemeral ports, loopback `/health` probes, `sidecar:log` streaming, and automatic `App::on_exit` process-tree teardown, use `SidecarPlugin` (see [Local-First & AI Apps](local-ai-apps.md)).

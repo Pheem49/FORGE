@@ -256,8 +256,9 @@ pub fn render_forge_toml_schema() -> Value {
                     "allow_origins": { "type": "array", "items": { "type": "string" } },
                     "allow_http": { "type": "boolean", "default": false },
                     "allow_localhost": { "type": "boolean", "default": false, "description": "Permit loopback HTTP (127.0.0.1 / localhost / [::1]) for Ollama, llama-server, or vLLM." },
-                    "allow_vault_keys": { "type": "array", "items": { "type": "string" }, "description": "Explicit OS Keychain keys permitted inside vault_headers (${vault:<key>})." },
-                    "timeout_ms": { "type": "integer", "minimum": 100, "default": 30000 },
+                    "allow_vault_keys": { "type": "array", "items": { "type": "string" }, "description": "Explicit OS Keychain keys permitted inside vault_headers (${vault:<key>}) for any allow_origins entry. Prefer vault_key_origins." },
+                    "vault_key_origins": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } }, "description": "Binds each OS Keychain key to the only origins it may be sent to, e.g. openai_api_key = [\"https://api.openai.com\"]." },
+                    "timeout_ms": { "type": "integer", "minimum": 100, "default": 30000, "description": "Total limit for http.request; for http.stream, the longest gap without incoming data." },
                     "max_response_bytes": { "type": "integer", "minimum": 1, "default": 10485760 },
                     "max_redirects": { "type": "integer", "minimum": 0, "default": 5 }
                 }

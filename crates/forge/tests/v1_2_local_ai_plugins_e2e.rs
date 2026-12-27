@@ -319,6 +319,20 @@ async fn http_stream_zero_key_leak_vault_injection_localhost_and_cancellation() 
     let exfil_err = exfil_res.expect_err("disallowed vault key must be forbidden");
     assert_eq!(exfil_err.code, "FORGE_PERMISSION_DENIED");
 
+    // 2b. An unbound key must not reach arbitrary loopback ports via the allow_localhost opt-in
+    let (_, loopback_res) = app
+        .invoke_stream::<_, HttpStreamEvent, HttpStreamSummary>(
+            "http.stream",
+            json!({
+                "url": "http://127.0.0.1:11434/api/generate",
+                "vault_headers": { "Authorization": "Bearer ${vault:openai_api_key}" }
+            }),
+        )
+        .await;
+    let loopback_err = loopback_res.expect_err("vault key must not reach loopback");
+    assert_eq!(loopback_err.code, "FORGE_PERMISSION_DENIED");
+    assert_eq!(transport.recorded_requests().len(), 1);
+
     // 3. allow_localhost permits plain HTTP to 127.0.0.1 while STILL blocking external plain HTTP
     let (local_chunks, local_sum_res): (Vec<HttpStreamEvent>, Result<HttpStreamSummary, _>) = app
         .invoke_stream(
@@ -457,4 +471,71 @@ async fn sidecar_plugin_port_allocation_health_probe_logs_and_on_exit_teardown()
     assert!(backend.stopped_services().is_empty());
     app.shutdown();
     assert_eq!(backend.stopped_services(), vec!["llm".to_string()]);
+}
+
+#[cfg(all(feature = "plugin-http", feature = "plugin-vault"))]
+#[tokio::test]
+async fn vault_keys_are_only_sent_to_their_bound_origins() {
+    use forge::plugins::{HttpPlugin, MemoryHttpTransport, MemoryVaultStore, VaultPlugin};
+
+    let transport = MemoryHttpTransport::new()
+        .with_response("https://api.openai.com/v1", 200, BTreeMap::new(), "ok")
+        .with_response("https://api.other.com/v1", 200, BTreeMap::new(), "ok")
+        .with_response("http://127.0.0.1:9000/v1", 200, BTreeMap::new(), "ok");
+    let app = App::new()
+        .configure(|cfg| {
+            cfg.app.identifier = "dev.forge.vault.bind".to_string();
+            cfg.http.allow_origins = vec![
+                "https://api.openai.com".to_string(),
+                "https://api.other.com".to_string(),
+            ];
+            cfg.http.allow_localhost = true;
+            // A binding wins over the broader legacy allow-list.
+            cfg.http.allow_vault_keys = vec!["openai".to_string()];
+            cfg.http.vault_key_origins = BTreeMap::from([
+                (
+                    "openai".to_string(),
+                    vec!["https://api.openai.com".to_string()],
+                ),
+                (
+                    "local".to_string(),
+                    vec!["http://127.0.0.1:9000".to_string()],
+                ),
+            ]);
+            cfg.permissions.allow = vec!["http.*".to_string(), "vault.set".to_string()];
+        })
+        .plugin(VaultPlugin::new().with_store(MemoryVaultStore::new()))
+        .plugin(HttpPlugin::with_transport(transport.clone()))
+        .test_harness()
+        .expect("headless boot");
+    for key in ["openai", "local"] {
+        app.invoke::<_, serde_json::Value>("vault.set", json!({ "key": key, "value": "s3cret" }))
+            .await
+            .expect("seed key");
+    }
+
+    for (key, url, permitted) in [
+        ("openai", "https://api.openai.com/v1", true),
+        ("openai", "https://api.other.com/v1", false),
+        ("openai", "http://127.0.0.1:9000/v1", false),
+        ("local", "http://127.0.0.1:9000/v1", true),
+        ("local", "https://api.openai.com/v1", false),
+    ] {
+        let before = transport.recorded_requests().len();
+        let res = app
+            .invoke::<_, serde_json::Value>(
+                "http.request",
+                json!({ "url": url, "vault_headers": { "X-Key": format!("${{vault:{key}}}") } }),
+            )
+            .await;
+        let sent = transport.recorded_requests().len() - before;
+        if permitted {
+            res.unwrap_or_else(|e| panic!("{key} -> {url} should be allowed: {e:?}"));
+            assert_eq!(sent, 1);
+        } else {
+            let err = res.expect_err("key must not leave its bound origin");
+            assert_eq!(err.code, "FORGE_PERMISSION_DENIED", "{key} -> {url}");
+            assert_eq!(sent, 0, "no request may be sent for {key} -> {url}");
+        }
+    }
 }
