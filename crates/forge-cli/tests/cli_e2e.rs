@@ -198,7 +198,7 @@ fn builds_embedded_release_bundles_tarball_and_deb_packages() {
     fs::write(stub_cef_dir.join("locales/en-US.pak"), b"fake-pak").unwrap();
 
     let provisioner = StubCefProvisioner {
-        cef_dir: stub_cef_dir,
+        cef_dir: stub_cef_dir.clone(),
         calls: RefCell::new(0),
     };
     let runner = RecordingRunner {
@@ -240,6 +240,21 @@ fn builds_embedded_release_bundles_tarball_and_deb_packages() {
                 .expect("patchelf should be invoked for Linux CEF builds");
             assert_eq!(patchelf_call.args[0], "--set-rpath");
             assert_eq!(patchelf_call.args[1], "$ORIGIN");
+
+            let strip_call = calls
+                .iter()
+                .find(|c| c.program == "strip" && c.args.last().unwrap().ends_with("libcef.so"))
+                .expect("libcef.so should be stripped for Linux CEF builds");
+            assert_eq!(strip_call.args[0], "-o");
+            assert_eq!(
+                PathBuf::from(&strip_call.args[1]),
+                artifacts.app_dir.join("libcef.so")
+            );
+            assert_eq!(
+                PathBuf::from(&strip_call.args[2]),
+                stub_cef_dir.join("libcef.so"),
+                "the shared CEF cache must only be read"
+            );
         }
     }
 

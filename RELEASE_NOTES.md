@@ -10,6 +10,7 @@ Notable milestones for **FORGE** (*Write once. Choose your runtime. Ship anywher
 - **`http.stream`:** Streams are no longer cut off after `timeout_ms` (30 seconds by default) while data is still arriving; the timeout now applies to connecting, response headers, and each gap without data.
 - **Updater:** Large downloads no longer fail after 60 seconds (only stalled transfers time out), and macOS `.app` updates are swapped in whole instead of being extracted over the installed app.
 - **Linux WebView shutdown:** WebKit request objects are no longer released on background threads when the app exits while commands are still running, which risked memory corruption.
+- **Smaller Linux CEF apps:** `forge build` now strips debug info from the bundled `libcef.so`, reducing it from about 1.4 GB to 270 MB.
 - **Benchmarks:** Added `examples/ipc-bench`, which measures IPC through a real WebView or CEF window, and labelled the older kernel-only figures as such.
 - **CI:** Fixed the weekly Chromium/CEF update check, which could not push its bump branch.
 
