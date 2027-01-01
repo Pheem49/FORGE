@@ -295,7 +295,7 @@ async fn opener_plugin_allows_https_and_mailto_while_blocking_dangerous_schemes(
 
     app.invoke::<_, ()>(
         "opener.open_url",
-        json!({ "url": "https://github.com/Pheem49/FORGE" }),
+        json!({ "url": "https://github.com/Entropy-Worlds/FORGE" }),
     )
     .await
     .unwrap();
@@ -305,7 +305,7 @@ async fn opener_plugin_allows_https_and_mailto_while_blocking_dangerous_schemes(
     assert_eq!(
         recorded.take_opened(),
         vec![
-            "https://github.com/Pheem49/FORGE".to_string(),
+            "https://github.com/Entropy-Worlds/FORGE".to_string(),
             "mailto:team@forge.dev".to_string()
         ]
     );

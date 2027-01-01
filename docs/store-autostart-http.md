@@ -66,7 +66,7 @@ allow = ["http.*"]
 
 ```ts
 const res = await window.forge.invoke("http.request", {
-  url: "https://api.github.com/repos/Pheem49/FORGE",
+  url: "https://api.github.com/repos/Entropy-Worlds/FORGE",
   method: "GET",
   headers: { Accept: "application/vnd.github+json" },
 });
@@ -74,7 +74,7 @@ console.log(res.status, res.ok, JSON.parse(res.body));
 
 // Raw binary download (returns Uint8Array with zero Base64 overhead)
 const bytes = await window.forge.invoke("http.request_bytes", {
-  url: "https://api.github.com/repos/Pheem49/FORGE/tarball",
+  url: "https://api.github.com/repos/Entropy-Worlds/FORGE/tarball",
 });
 
 // SSE streaming with Rust-side key injection and cooperative cancellation (see docs/local-ai-apps.md)

@@ -90,7 +90,7 @@ items = [
 publisher = "FORGE Labs"
 category = "Productivity"
 copyright = "Copyright (c) 2026 FORGE Labs"
-homepage = "https://github.com/Pheem49/FORGE"
+homepage = "https://github.com/Entropy-Worlds/FORGE"
 
 [bundle.macos]
 signing_identity = "Developer ID Application: FORGE Labs (TEAM123)"
@@ -102,7 +102,7 @@ certificate_thumbprint = "0123456789ABCDEF0123456789ABCDEF01234567"
 timestamp_url = "http://timestamp.digicert.com"
 
 [updater]
-endpoints = ["https://github.com/Pheem49/FORGE/releases/latest/download/latest.json"]
+endpoints = ["https://github.com/Entropy-Worlds/FORGE/releases/latest/download/latest.json"]
 pubkey = "BASE64_ED25519_PUBLIC_KEY"
 
 [[shell.commands]]

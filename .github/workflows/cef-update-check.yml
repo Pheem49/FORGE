@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           CURRENT_FULL=$(sed -n 's/^pub const DEFAULT_CEF_VERSION: &str = "\([^"]*\)";/\1/p' crates/forge/src/manifest.rs)
           CURRENT_CRATE="${CURRENT_FULL%%+*}"
-          LATEST_FULL=$(curl -fsSL -A "FORGE-CEF-Tracker (https://github.com/Pheem49/FORGE)" \
+          LATEST_FULL=$(curl -fsSL -A "FORGE-CEF-Tracker (https://github.com/Entropy-Worlds/FORGE)" \
             https://crates.io/api/v1/crates/cef | jq -r '.crate.newest_version')
           LATEST_CRATE="${LATEST_FULL%%+*}"
           LATEST_MAJOR="${LATEST_CRATE%%.*}"

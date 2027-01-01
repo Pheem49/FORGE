@@ -31,7 +31,7 @@ FORGE ships modular, capability-gated desktop plugins under `forge::plugins`. Re
 
 ### `OpenerPlugin` (`opener.open_url`)
 - `OpenerPlugin::new()` — Allows `["https", "http", "mailto"]` by default; customize via `.with_allowed_schemes(...)` or inject a mock `RecordedUrlOpener` via `.with_opener(...)`.
-- JS: `await window.forge.invoke("opener.open_url", { url: "https://github.com/Pheem49/FORGE" })`
+- JS: `await window.forge.invoke("opener.open_url", { url: "https://github.com/Entropy-Worlds/FORGE" })`
 
 ### `GlobalShortcutPlugin` (`shortcut.*`)
 - `GlobalShortcutPlugin::new().with_shortcut("CmdOrCtrl+Shift+K").on_shortcut(|app, accel| { ... })`

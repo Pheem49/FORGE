@@ -5,10 +5,10 @@
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Pheem49/FORGE.git",
+    "url": "git+https://github.com/Entropy-Worlds/FORGE.git",
     "directory": "packages/api"
   },
-  "homepage": "https://github.com/Pheem49/FORGE",
+  "homepage": "https://github.com/Entropy-Worlds/FORGE",
   "keywords": [
     "forge",
     "desktop",

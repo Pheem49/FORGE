@@ -46,12 +46,12 @@ cargo install forge-app-cli
 
 ### Directly from GitHub (`main`)
 ```bash
-cargo install --git https://github.com/Pheem49/FORGE forge-app-cli
+cargo install --git https://github.com/Entropy-Worlds/FORGE forge-app-cli
 ```
 
 ### From Local Source
 ```bash
-git clone https://github.com/Pheem49/FORGE.git
+git clone https://github.com/Entropy-Worlds/FORGE.git
 cd FORGE
 cargo install --path crates/forge-cli
 ```

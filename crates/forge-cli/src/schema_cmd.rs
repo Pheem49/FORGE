@@ -53,7 +53,7 @@ pub fn render_forge_toml_schema() -> Value {
 
     json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "$id": format!("https://github.com/Pheem49/FORGE/schemas/v{}/forge.schema.json", env!("CARGO_PKG_VERSION")),
+        "$id": format!("https://github.com/Entropy-Worlds/FORGE/schemas/v{}/forge.schema.json", env!("CARGO_PKG_VERSION")),
         "title": "FORGE Application Manifest (forge.toml)",
         "description": format!("Single-file configuration schema for FORGE v{}.", env!("CARGO_PKG_VERSION")),
         "type": "object",

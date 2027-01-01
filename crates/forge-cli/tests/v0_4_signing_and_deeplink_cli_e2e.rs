@@ -187,7 +187,7 @@ fn keygen_and_build_signed_emit_verifiable_ed25519_latest_json() {
         &SigningOptions {
             updater_key_path: Some(key_path),
             updater_base_url: Some(
-                "https://github.com/Pheem49/FORGE/releases/download/v0.1.0".into(),
+                "https://github.com/Entropy-Worlds/FORGE/releases/download/v0.1.0".into(),
             ),
             release_notes: Some("Signed v0.4 pipeline test".into()),
             pub_date: Some("2026-11-27T11:00:00Z".into()),
@@ -214,7 +214,7 @@ fn keygen_and_build_signed_emit_verifiable_ed25519_latest_json() {
     assert!(
         entry
             .url
-            .starts_with("https://github.com/Pheem49/FORGE/releases/download/v0.1.0/")
+            .starts_with("https://github.com/Entropy-Worlds/FORGE/releases/download/v0.1.0/")
     );
 
     // Cryptographically verify the emitted `latest.json` signature using `ed25519-dalek`!

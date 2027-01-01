@@ -4,11 +4,11 @@
 
 **Build desktop apps in Rust with a web UI. Use the system WebView, or switch to Chromium with one flag.**
 
-[![CI](https://github.com/Pheem49/FORGE/actions/workflows/ci.yml/badge.svg)](https://github.com/Pheem49/FORGE/actions/workflows/ci.yml)
+[![CI](https://github.com/Entropy-Worlds/FORGE/actions/workflows/ci.yml/badge.svg)](https://github.com/Entropy-Worlds/FORGE/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/forge-app.svg)](https://crates.io/crates/forge-app)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-[Website](https://pheem49.github.io/FORGE/) · [Getting started](docs/getting-started.md) · [Docs](#documentation) · [Report a problem](https://github.com/Pheem49/FORGE/issues)
+[Website](https://entropy-worlds.github.io/FORGE/) · [Getting started](docs/getting-started.md) · [Docs](#documentation) · [Report a problem](https://github.com/Entropy-Worlds/FORGE/issues)
 
 ![The same FORGE app started with the system WebView, then with Chromium](docs/assets/runtime-switch.gif)
 
@@ -44,7 +44,7 @@ cd my-app
 forge dev
 ```
 
-To skip compiling the CLI, download it from [Releases](https://github.com/Pheem49/FORGE/releases/latest). For another starter, add `--template react`, `vue`, `svelte`, or `ai-local`, then run `npm install` in the new folder.
+To skip compiling the CLI, download it from [Releases](https://github.com/Entropy-Worlds/FORGE/releases/latest). For another starter, add `--template react`, `vue`, `svelte`, or `ai-local`, then run `npm install` in the new folder.
 
 ## What the code looks like
 
@@ -102,7 +102,7 @@ Speeds are from one Linux laptop, through a real window. [Method and limits](doc
 - **Chromium has no OS sandbox on Windows yet.** Use the WebView there if your app shows untrusted content.
 - **Desktop only.** There is no iOS or Android support.
 
-Tried it and got stuck? [Open an issue](https://github.com/Pheem49/FORGE/issues) and say where. Early feedback decides what gets fixed first.
+Tried it and got stuck? [Open an issue](https://github.com/Entropy-Worlds/FORGE/issues) and say where. Early feedback decides what gets fixed first.
 
 ## System packages
 

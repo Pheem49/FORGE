@@ -38,7 +38,7 @@ icon = "icons/icon.png" # Single master PNG or SVG
 publisher = "FORGE Labs"
 category = "Productivity"
 copyright = "Copyright (c) 2026 FORGE Labs"
-homepage = "https://github.com/Pheem49/FORGE"
+homepage = "https://github.com/Entropy-Worlds/FORGE"
 ```
 
 ### Icon Pipeline

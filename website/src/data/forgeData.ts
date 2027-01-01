@@ -51,7 +51,7 @@ function readWorkspacePackageField(toml: string, key: string, fallback: string):
 
 export const FORGE_VERSION = readWorkspacePackageField(cargoTomlRaw, "version", "1.0.0");
 export const FORGE_MSRV = `${readWorkspacePackageField(cargoTomlRaw, "rust-version", "1.92")}+`;
-export const GITHUB_URL = "https://github.com/Pheem49/FORGE";
+export const GITHUB_URL = "https://github.com/Entropy-Worlds/FORGE";
 export const CRATES_URL = "https://crates.io/crates/forge-app";
 export const CRATES_CLI_URL = "https://crates.io/crates/forge-app-cli";
 
@@ -92,7 +92,7 @@ export const INSTALL_TABS: InstallTab[] = [
     id: "github",
     label: "GitHub (main)",
     note: "Install the latest development build directly from the GitHub repository.",
-    command: "cargo install --git https://github.com/Pheem49/FORGE forge-app-cli",
+    command: "cargo install --git https://github.com/Entropy-Worlds/FORGE forge-app-cli",
   },
 ];
 

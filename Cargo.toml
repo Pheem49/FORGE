@@ -14,8 +14,8 @@ version = "1.3.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/Pheem49/FORGE"
-homepage = "https://github.com/Pheem49/FORGE"
+repository = "https://github.com/Entropy-Worlds/FORGE"
+homepage = "https://github.com/Entropy-Worlds/FORGE"
 
 [workspace.dependencies]
 arboard = "3.7.0"
